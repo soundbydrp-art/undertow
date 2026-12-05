@@ -2,11 +2,17 @@
 # The GitHub Pages site in docs/ (Settings > Pages: main, /docs) before there is a release: the front page
 # (app/site/preview.md), the browser emulator, the manual, the screen reader's words and the audio tour (already in
 # docs/audio). A release's site, with the installer, comes from base/tools/make_site.py instead.
-#   ./make_docs.sh      (needs Emscripten for the emulator; Ubuntu's emcc 3.1.6 needs a shim named emcc first on PATH
-#                        that turns -sSTACK_SIZE= into -sTOTAL_STACK=)
+#   ./make_docs.sh [VERSION]   (VERSION: the emulator shows it, as a release's does: 0.1-beta; without it, DEV.
+#                               Needs Emscripten for the emulator; Ubuntu's emcc 3.1.6 needs a shim named emcc first
+#                               on PATH that turns -sSTACK_SIZE= into -sTOTAL_STACK=)
+# A release's site (.github/workflows/site.yml) takes its emulator and words from docs/ as this leaves them.
 set -e
 cd "$(dirname "$0")"
-python3 base/tools/build.py app --web
+if [ -n "${1:-}" ]; then
+    python3 base/tools/build.py app --web --release "$1"
+else
+    python3 base/tools/build.py app --web
+fi
 python3 base/tools/build.py app --host
 app/build/host/undertow_host app/tests/screens.txt app/docs/img >/dev/null
 rm -f app/docs/img/midi_out.txt

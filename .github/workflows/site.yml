@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# UNDERTOW's site for a release, into docs/ on main (GitHub Pages: main, /docs): the front page (app/site/landing.md),
+# the web installer holding the release's package, the manual, the emulator and the screen reader's words, as
+# base/tools/make_site.py makes them; the audio tour (docs/audio) stays. Run it once a release is published:
+# Actions > Site for a release > Run workflow, with the release's version (the tag without its v: 0.1-beta).
+# The emulator and the words are docs/ as ./make_docs.sh last made them (the same source as the release).
+name: Site for a release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The release's version: its tag without the v (0.1-beta)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: undertow-site
+  cancel-in-progress: false
+
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          submodules: recursive
+      - name: The release's package into the site, the site into docs/
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]{1,2}\.[0-9]{1,2}(\.[0-9]{1,2})?(-[A-Za-z0-9]+)?$ ]]
+          gh release download "v$VERSION" --pattern "undertow-$VERSION.fwsc" --dir build/release
+          mkdir -p app/build app/web
+          cp -R docs/emu app/build/emu
+          cp -R docs/words app/web/words
+          python3 base/tools/make_site.py app "build/release/undertow-$VERSION.fwsc" "$VERSION" build/site
+          cp -R docs/audio build/site/audio
+          rm -rf docs
+          mv build/site docs
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A docs
+          git commit -q -m "Site for UNDERTOW $VERSION (base/tools/make_site.py)"
+          git push origin HEAD:main

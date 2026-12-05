@@ -9,7 +9,10 @@ the envelope with the note riding it.
 
 This is version {{VERSION}}. You install it at your own risk, and the installer can put M-VAVE's own firmware back.
 
-- [Try it in the browser](emu/). Play it right here, with sound. It runs the same code as the FM-1.
+- [Try it in the browser](emu/). Play it right here, with sound, from the screen's keys, your computer's keyboard or
+  a MIDI controller. It runs the same code as the FM-1. Press PLAY for a bassline.
+- [Hear the tour](audio/undertow-tour.mp3): each of the six patches playing the bassline, then ORIGIN's beat and
+  filter turned by hand.
 - [Install](install/) it from Chrome or Edge, with the FM-1 connected by USB.
 - The [Manual](manual/) explains the pages, the controls, the patches and MIDI.
 - [Download {{PKG}}](firmware/{{PKG}}) to use the command-line installer.

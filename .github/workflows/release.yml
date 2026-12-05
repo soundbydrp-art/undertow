@@ -4,7 +4,9 @@
 # after X0X's (charlesvestal/fm1-x0x#25, by Kerem Kilic) and Melodee's (keremimo/melodee 4f5fb6d).
 #
 # A test build of the firmware without a release: Actions > Build and attest firmware > Run workflow; its packages
-# (undertow.fwsc among them) are the run's artifact "packages". A release: push a tag vX.Y.
+# (undertow.fwsc among them) are the run's artifact "packages". A release: push a tag vX.Y (vX.Y-beta: a
+# pre-release), or publish a release with a new tag on GitHub's website, which makes the tag. Then the site:
+# .github/workflows/site.yml.
 #
 # For a firmware laid out as fm1-base's template expects (the app in app/, fm1-base in base/ with felucca-bsp in
 # base/bsp/, ./build.sh running base/tools/build.py app, tests/run_tests.sh). Move this file to the repository's
@@ -49,7 +51,13 @@ jobs:
           flags=(--prerelease=false)
           if [[ "$version" == *-* ]]; then flags=(--prerelease --latest=false); fi
           if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
-            [[ "$draft" == true ]] || { echo 'Refusing to rebuild a public release'; exit 1; }
+            if [[ "$draft" != true ]]; then
+              # a release made on GitHub's website (which makes the tag): back to a draft while it holds nothing
+              # yet; the verify job publishes it again with its packages
+              [[ "$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets | length')" == 0 ]] \
+                || { echo 'Refusing to rebuild a public release'; exit 1; }
+              gh release edit "$GITHUB_REF_NAME" --draft=true "${flags[@]}"
+            fi
           else
             gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
               --title "$TITLE $version" --generate-notes "${flags[@]}"
