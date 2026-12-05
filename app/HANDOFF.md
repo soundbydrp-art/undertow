@@ -1,0 +1,106 @@
+# UNDERTOW — handoff
+
+Paste this into a new session to resume. Last updated 2026-12-05 (0.1, phase 1: the voice; emulator and host
+simulator done, the device build set up but not yet run or measured on an FM-1).
+
+## What it is
+Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
+accepts; firmware.json lists both flash IDs, 856014 and B36014). A mono Reese bass synth, "from classic to filthy
+neuro": 2 oscillators with unison, the beat (the detune between them), shaping algorithms, a mod matrix on the black
+keys with 2 drawn envelopes and 2 drawn LFOs, follow-the-key options, samples as oscillators, PRINT for the MPC 1000.
+The full design, the decisions (5 Dec 2026), the panel table and the build plan are in the design doc "UNDERTOW:
+Reese bass firmware for the FM-1" (claude.ai artifact YK69HurUDd5CDQVasHHwaZ); mock-ups in "UNDERTOW screens"
+(artifact 1ZhY5gfLoG7Y4UoDtHwAA2).
+
+Repo: github.com/soundbydrp-art/undertow (Andy's, GPL-3.0-only). Pages (when on: Settings > Pages > main, /docs):
+soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio tour (audio/undertow-tour.mp3).
+
+## Layout
+- `app/dsp.c`, `app/dsp.h` — the voice (o2 unit, -O2). `app/app.c` — everything else (pages, controls, patches,
+  session, bassline, MIDI, drawing). `app/app.h`, `app/fm1.toml`, `app/words.tsv`.
+- `app/tests/basic.txt` (86 checks), `screens.txt` (manual shots into app/docs/img), `tour.txt` (the audio tour).
+- `app/docs/MANUAL.md`, `app/site/landing.md` (release site, for base/tools/make_site.py), `app/site/preview.md`
+  (front page before a release).
+- Root: `build.sh` (base/tools/build.py app "$@"), `tests/run_tests.sh`, `make_docs.sh` (assembles docs/),
+  `.github/workflows/release.yml` (zvenson/fm1-build@v1; pkg=undertow), `firmware.json` (written by the build).
+- `base/` — fm1-base submodule @0a31f39 (bsp @7a9d4da).
+
+## Build and test
+- Host: `./build.sh --host`, then `app/build/host/undertow_host app/tests/basic.txt app/build/host`, or
+  `sh tests/run_tests.sh`. All 86 pass.
+- Web: `./build.sh --web` (Ubuntu emcc 3.1.6 needs a shim named `emcc` first on PATH rewriting `-sSTACK_SIZE=` to
+  `-sTOTAL_STACK=`); `./make_docs.sh` rebuilds docs/ (emu, manual, words, fonts, screenshots). Checked in headless
+  Chrome: the pages load, the emulator switches on, draws and plays (only 404: emu/reader/words.js, the optional
+  fm1-reader voice).
+- Device: GitHub Actions > "Build and attest firmware" > Run workflow (workflow_dispatch builds ./build.sh, the
+  .rfm1, runs the tests); download the `packages` artifact for undertow.fwsc. Not run yet. A tag vX.Y makes a release.
+  Check any package with fwsc_ids.py (both flash IDs present) before flashing (as KEYS' handoff says).
+- Audio tour: `app/build/host/undertow_host app/tests/tour.txt app/build/host`, then
+  `ffmpeg -i app/build/host/tour.wav -b:a 192k docs/audio/undertow-tour.mp3`.
+
+## The voice as built (dsp.c)
+- 88.2 kHz inside, steps of 16 samples (5.5 kHz control rate): pitch, glide, increments, tables and filter
+  coefficients per step; 55-tap half-band FIR (Kaiser 7) down to 44.1 kHz; amp, CLEAN sub, scope at 44.1 kHz.
+- Waves SAW, SQUARE, TRIANGLE, SINE, PULSE (25 %): band-limited tables built at boot from their Fourier series
+  (~13 ms on the host), 9 levels an octave apart (level L for fundamentals up to 40·2^L Hz), points
+  {2048,2048,2048,1024,1024,512,512,256,128}, harmonics {819,409,204,102,51,25,12,6,1}, int16, each level normalised
+  to its own peak (tsc[] scales back; without that the band-limited square/pulse clipped: -50 dB junk). 96 KB in
+  PLAT_POOL. Measured over F1–E7, the worst audible alias: saw -80.7 dB, square -80.9, pulse -77.8, tri -96. (Smaller
+  tables, 64 points up top, were -44 dB: linear interpolation's images.)
+- Unison 1–8 per oscillator, uneven spread (JIT), DETUNE = 40·(d/100)^1.8 cents for the outer voices; WIDTH pans
+  (equal power); BLEND = outer voices' level (1 - (1-blend)·0.9·|p|), normalised to equal power.
+- BEAT: KEY = 30·(b/100)^1.6 cents split ±half between A and B (A below, B above); FIXED = 6·(b/100)² Hz. Measured
+  exact (C2, beat 40: 0.2616 Hz; FIXED 50: 1.500 Hz). B PITCH ±24 st on B.
+- Sub: sine or triangle, 1 or 2 octaves down, CLEAN (past the shaper and filter: added after the decimator, at
+  44.1 kHz, on the amp) or THRU (into the shaper and filter with A and B). Noise: white, ×0.35.
+- SOFT shaper: tanh(drive·x)·(0.5/tanh(drive/2)), drive = 1 + 19·(d/100)², off at 0.
+- LP24: Zavalishin TPT ladder, feedback solved per sample, tanh on the input stage, k = 4·res^1.3, output ×(1+k/2).
+  LP12/BP/HP: Simper SVF, Q 0.5–20. Cutoff 20·1000^(c/100) Hz, smoothed in log, KEY tracking around C2 (36).
+  States zeroed when the type changes.
+- AMP: EXP (attack an RC to 1.3, decay/release exponential, -40 dB at the time) or LINEAR; attack 0.5 ms–5 s,
+  decay/release 1 ms–10 s (×10000 over the knob).
+- Notes: a 16-deep stack, last note priority; MONO restarts the amp and glides whenever GLIDE > 0; LEGATO restarts
+  only from no note held and glides only between overlapping notes. GLIDE = 2·(g/100)² s to 95 %. Sustain pedal,
+  all-off, bend (±BEND st), tune (cents). PHASE FREE/RESET/RANDOM on notes from silence.
+- OUT_G 1.3: ORIGIN peaks ~-4.5 dBFS at full MASTER; patches balanced to -3.8…-5 dBFS by LEVEL (SUB PRESSURE at 50:
+  its sub dominates). Output: soft_limit(x·1.2) (KEYS': linear to 0.7, then a tanh shoulder).
+- CPU guard: APP_OVERLOAD → dsp_shed() (one unison voice fewer per oscillator, down to 2); dsp_unshed() on a patch
+  load. SETUP shows CPU (plat_cpu_pct), the voice's own share (avg/peak), dropouts (xruns), the unison cap.
+- Host: 16 voices + drive + LP24 render 10 s of audio in 0.17 s. Estimated ~15–20 % of one 360 MHz core on the
+  FM-1 (the design doc's budget was 37 % for everything): measure it.
+
+## The app as built (app.c)
+- Pages: PERFORM, FILTER (HOME); OSC A, OSC B, TUNE, MIX (EDIT); AMP (ENV); VOICE, SETUP (GLO). SELECT steps through
+  all; a group button opens its first page, then steps through the group. SEL/LFO/FX/REC/ARP/SEQ say "next build" /
+  "coming later". WARP, AMOUNT, MORPH, CLOCK, PRESSURE show a dash (FM_DEAD).
+- Screen kit: header 24 px (patch "01 ORIGIN", a dot when the patch is edited, page name right; app_say messages
+  replace it for 1.3 s), main 240×164 (APP_CANVAS_PX, 77 KB of pool), footer 52 px (4 cells: T label, M value with a
+  T unit, a 44 px bar, bipolar from the middle; lit 700 ms after a turn). Chip top left = ALGORITHM's label/value.
+  Colours: bg #07090C, header #0E141B, footer #0B1015, teal #63F0DA (accent, osc A), lavender #B7A6FF (osc B);
+  source colours reserved for phase 2: ENV1 #FF8A3D, ENV2 #7EE05B, LFO1 #36D7F7, LFO2 #F062D6. Traces: every
+  column's glow first, then the cores (else the next glow covers the core).
+- Animated pages redraw every 33 ms (SETUP 250 ms): PERFORM (scope locked to the note: the window ends at the last
+  cycle start, dv.wrap_at, 2 cycles below 200 Hz; the beat ring), FILTER, TUNE, AMP (while a note sounds), VOICE.
+- Keys → a 64-slot queue → the render (dsp note functions only run in the render); MIDI in is read in the render
+  (notes, bend, CC64, CC120/123, CC1 kept for later), channel filter from SETUP; keys go out over USB.
+- Bassline (PLAY): render-side, 2 bars of 16ths in F minor around F2 (41), slides where notes overlap, BPM from
+  SETUP (default 172).
+- Patches (6): ORIGIN, WAREHOUSE, JUNGLE, SUB PRESSURE, TECHSTEP, SWARM. Session object (OBJ_SESSION at 0xFC000,
+  magic "UT01"): slot, octave (default -2: F1 on the bottom key; range -3..+1), MIDI channel, BPM, tune, and each
+  patch as saved. SAVE stores the patch into its slot plus the settings; held 1.2 s it restores the factory patch
+  (unsaved). The SAVE light: the patch or a setting differs from the store (picking a patch does not light it).
+  Phase 2's patches will be bigger than PLAT_STORE_MAX (3840 B) with shapes and the matrix: move them to the flash
+  data windows then (the design doc: 64 patches, ~90 KB), migrating "UT01" sessions.
+
+## Not done yet (next steps, in order)
+1. On the FM-1: run the workflow, check the package's flash IDs, install, play, read SETUP's CPU and VOICE figures
+   with SWARM (16 voices) and with ORIGIN; listen for dropouts. If it runs hot: move dsp_render's hot loops to RAM
+   (PLAT_RAM_CODE, always_inline helpers), run the filter mono when WIDTH is 0, or give osc B to the second core.
+2. Andy's ears on the tour and the emulator; then phase 2 (MOVEMENT): the SHAPE editor (points, curves, stock
+   shapes, the black-key tools), TIMING pages, the MOD pages on the black keys with their lights, VEL/PRESS/WHEEL/KEY.
+3. Phase 3 (FILTH), 4 (SAMPLES AND PRINT), 5 (RELEASE), as the design doc's build plan says.
+4. `id_prefix` "FM-1_74" is not yet checked against The Firmware Hub's list.
+
+## Andy's preferences that apply
+Check work before handing over (one iteration); keep this file and the design doc's Handoff current after each chunk
+of work. I'm "Wren" to him.

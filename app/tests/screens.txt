@@ -1,0 +1,55 @@
+# The manual's screenshots (app/docs/img): python3 base/tools/build.py app --host, then
+#   app/build/host/undertow_host app/tests/screens.txt app/docs/img
+wait 900
+key 7 down 110
+wait 1500
+shot perform.png
+tap HOME
+wait 1400
+shot filter.png
+tap EDIT
+wait 1400
+shot osc-a.png
+tap EDIT
+wait 1400
+shot osc-b.png
+tap EDIT
+wait 1400
+shot tune.png
+tap EDIT
+wait 1400
+shot mix.png
+tap ENV
+wait 1400
+shot amp.png
+tap GLO
+wait 1400
+shot voice.png
+tap GLO
+wait 1400
+shot setup.png
+key 7 up
+wait 300
+turn PRESET 5
+wait 50
+tap EDIT
+wait 1400
+shot osc-a-swarm.png
+tap HOME
+wait 50
+key 0 down 110
+wait 1500
+shot perform-swarm.png
+key 0 up
+wait 300
+turn PRESET -1
+wait 50
+tap EDIT
+tap EDIT
+tap EDIT
+tap EDIT
+wait 50
+key 7 down 110
+wait 1400
+shot mix-techstep.png
+key 7 up

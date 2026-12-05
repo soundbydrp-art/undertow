@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UNDERTOW: UNDERTOW manual</title>
+<meta name="description" content="UNDERTOW manual for UNDERTOW, a firmware for the M-VAVE FM-1.">
+<style>
+/* paper and ink: warm white paper, ink-blue type, vermilion for what is played, mustard for asides; a shade of the
+   paper for code and callouts (CTL-1's; a firmware may restyle its site) */
+:root {
+  --paper: #fbf8f1; --sheet: #efe9dc; --rule: #ddd4c2; --ink: #1e2b5a; --muted: #5d6585;
+  --hot: #e5482e; --hot-t: #f8d3c9; --cool: #d9a21b; --cool-t: #f5e4b8;
+  --hot-ink: #c23a22;                                 /* the vermilion as text: 4.5:1 on the paper */
+  color-scheme: light;
+}
+body {
+  background: var(--paper); color: var(--ink); margin: 0;
+  font: 400 17px/1.6 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  padding-inline: 16px; padding-block: 32px 64px;
+}
+main { max-width: 46rem; margin: 0 auto; }
+.page > .site { max-width: 46rem; margin-inline: auto; }
+main:focus { outline: none; }
+h1, h2, h3 { font-family: inherit; text-wrap: balance; line-height: 1.2; }
+h1 { font-size: 2.2rem; font-weight: 700; margin: 0 0 .4rem; letter-spacing: .02em; }
+h2 { font-size: 1.3rem; font-weight: 700; margin: 3rem 0 .8rem; padding-top: .8rem; border-top: 2px solid var(--ink); }
+h2 .num { color: var(--hot); margin-right: .5em; font-variant-numeric: tabular-nums; }
+h3 { font-size: 1.1rem; font-weight: 700; margin: 2rem 0 .5rem; }
+p, li { max-width: 65ch; }
+p { margin: 0 0 1rem; }
+ul, ol { padding-left: 1.3rem; margin: 0 0 1rem; }
+li { margin: .2rem 0; }
+li::marker { color: var(--hot); }
+strong { font-weight: 700; }
+a { color: var(--ink); text-decoration-color: var(--hot); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+a:hover { background: var(--hot-t); }
+:focus-visible { outline: 3px solid var(--hot-ink); outline-offset: 2px; }
+.skip { position: absolute; left: 16px; top: -100px; background: var(--ink); color: var(--paper); padding: 8px 14px; border-radius: 0 0 6px 6px; z-index: 1; }
+.skip:focus { top: 0; }
+code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .86em; }
+code { background: var(--sheet); padding: .08em .35em; border-radius: 3px; }
+pre { background: var(--sheet); border-radius: 6px; padding: 14px 16px; overflow-x: auto; line-height: 1.45; margin: 0 0 1.2rem; }
+pre code { background: none; padding: 0; font-size: inherit; }
+hr { display: none; }
+.table { overflow-x: auto; margin: 0 0 1.3rem; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; vertical-align: top; padding: .45rem .7rem .45rem 0; border-bottom: 1px solid var(--rule); }
+th { font-weight: 700; text-transform: uppercase; letter-spacing: .06em; font-size: .78rem; color: var(--muted); border-bottom: 2px solid var(--ink); }
+td:first-child { white-space: nowrap; }
+.lede { margin-bottom: 1.6rem; }
+.status { background: var(--sheet); border-radius: 6px; padding: 12px 16px; }
+.status p { margin: 0; }
+.site { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1.2rem; margin: 0 0 1.6rem; padding-bottom: .5rem; border-bottom: 2px solid var(--ink); }
+.site .home { font-size: 1.1rem; font-weight: 700; letter-spacing: .04em; color: var(--ink); text-decoration: none; }
+.site .home:hover { color: var(--hot-ink); background: none; }
+.site nav { margin-left: auto; display: flex; flex-wrap: wrap; gap: .2rem 1rem; font-size: .92rem; }
+.site nav a { color: var(--ink); text-underline-offset: 3px; }
+.site nav a[aria-current] { text-decoration: none; color: var(--hot-ink); }
+a.home { color: inherit; text-decoration: none; }
+a.home:hover { background: none; color: var(--hot-ink); }
+main > a.home { display: inline-block; font-size: .9rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 .4rem; }
+.callout { border-left: 4px solid var(--cool); background: var(--cool-t); padding: 10px 16px; margin: 0 0 1.2rem; max-width: 65ch; border-radius: 0 6px 6px 0; }
+.callout p { margin: 0; }
+details { background: var(--sheet); border-radius: 6px; padding: 0 16px; margin: 0 0 1.2rem; }
+details > summary { cursor: pointer; padding: 10px 0; }
+details[open] > summary { margin-bottom: .4rem; }
+details > :last-child { margin-bottom: 1rem; }
+.swatch { display: inline-block; width: .7em; height: .7em; margin-right: .4em; vertical-align: .02em; }
+nav.contents ol { columns: 2 14rem; column-gap: 2rem; padding-left: 1.3rem; }
+.figs { display: flex; flex-wrap: wrap; gap: 20px; margin: .4rem 0 1.6rem; }
+figure { margin: 0; flex: 0 1 auto; }
+figure img { display: block; max-width: 100%; height: auto; }
+figure.shot img { width: 300px; image-rendering: pixelated; border-radius: 4px; box-shadow: 0 0 0 1px var(--rule); }
+figure.wide { flex-basis: 100%; }
+figure.wide img { width: 100%; }
+figcaption { color: var(--muted); font-size: .88rem; margin-top: .4rem; max-width: 300px; }
+figure.wide figcaption { max-width: none; }
+nav.contents li { break-inside: avoid; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="page">
+<main id="content" tabindex="-1">
+<a class="home" href="../">UNDERTOW</a>
+<h1>UNDERTOW manual</h1>
+<p>UNDERTOW turns the M-VAVE FM-1 into a mono Reese bass synth. Two oscillators, each a stack of up to eight unison voices, beat against each other; a sub and noise join them, a SOFT shaper and a filter shape them, and the AMP envelope plays them. Every page draws what it controls, so you can see the beat, the filter and the envelope move as you play.</p>
+<p>This is the first build, <strong>0.1 (phase 1: the voice)</strong>. The mod matrix on the black keys, the drawn envelopes and LFOs, the other shapers and filters, the effects, samples and PRINT come in the next builds; their knobs show a dash until then.</p>
+<div class="figs"><figure class="shot"><img src="img/perform.png" alt="PERFORM: ORIGIN&#x27;s wave locked to the note, the beat ring at the top right, BEAT, DRIVE, CUTOFF and RES below" loading="lazy"><figcaption>PERFORM</figcaption></figure></div>
+<h2 id="the-screen">The screen</h2>
+<p>Every page has the same frame:</p>
+<ul><li><strong>The header</strong>: the patch (a dot after its name means you've changed it since it was saved) and the page. A message replaces it for a moment when you press or turn something.</li><li><strong>The middle</strong>: what the page controls, live. Top left, under a small label, is the kind ALGORITHM picks on this page.</li><li><strong>The footer</strong>: K1 to K4, left to right. Each cell shows the knob's name, its value with its unit, and a bar for where it sits in its range. The cell lights while you turn it. A dash means the knob arrives in a later build.</li></ul>
+<h2 id="the-controls">The controls</h2>
+<p>One rule runs the panel: <strong>SELECT</strong> picks the page, <strong>ALGORITHM</strong> picks the kind, <strong>K1–K4</strong> set how much, and <strong>PRESETS</strong> picks the patch.</p>
+<div class="table" tabindex="0" role="region" aria-label="Table: The controls (Control, What it does)"><table><thead><tr><th>Control</th><th>What it does</th></tr></thead><tbody><tr><td>SELECT</td><td>Steps through every page in turn</td></tr><tr><td>ALGORITHM</td><td>The page's kind: the filter type, the wave, the sub, the curve, the voice mode, the MIDI channel</td></tr><tr><td>PRESETS</td><td>The next or previous patch (unsaved changes to the patch you leave are dropped)</td></tr><tr><td>K1–K4</td><td>The four values in the footer. Turn slowly for single steps, quickly to move further</td></tr><tr><td>HOME</td><td>PERFORM, then FILTER</td></tr><tr><td>EDIT</td><td>OSC A, then OSC B, TUNE and MIX</td></tr><tr><td>ENV</td><td>AMP</td></tr><tr><td>GLO</td><td>VOICE, then SETUP</td></tr><tr><td>SAVE</td><td>Saves the patch and the settings. Lit while there's something to save</td></tr><tr><td>SAVE, held</td><td>Brings back the factory version of the patch (not saved until you press SAVE)</td></tr><tr><td>PLAY</td><td>Plays a two-bar bassline in the patch, round and round, until you press it again</td></tr><tr><td>OCT− / OCT+</td><td>Moves the keys by an octave, from three down to one up</td></tr></tbody></table></div>
+<p>The other buttons (SEL, LFO, FX, REC, ARP, SEQ) say what they'll do and that it's coming.</p>
+<h2 id="playing">Playing</h2>
+<p>All 27 keys play notes, with velocity. UNDERTOW starts two octaves down, so the bottom key plays F1 and the top key G3: the range where a Reese lives. The key of the note sounding stays lit.</p>
+<p>One note sounds at a time. Hold a note and play another: the new one takes over, and letting it go returns to the one still held.</p>
+<h2 id="the-pages">The pages</h2>
+<h3 id="perform-home">PERFORM (HOME)</h3>
+<p>The output, locked to the note so it stands still and churns as A and B drift in and out of phase. The ring at the top right turns once per beat, with the beat's rate in hertz beside it.</p>
+<div class="table" tabindex="0" role="region" aria-label="Table: PERFORM (HOME) (ALGORITHM, K1, K2, K3, K4)"><table><thead><tr><th>ALGORITHM</th><th>K1</th><th>K2</th><th>K3</th><th>K4</th></tr></thead><tbody><tr><td>Shaper (SOFT for now)</td><td>BEAT</td><td>DRIVE</td><td>CUTOFF</td><td>RES</td></tr></tbody></table></div>
+<p><strong>BEAT</strong> is the Reese: it detunes B against A. <strong>DRIVE</strong> pushes the oscillators into the SOFT shaper (tanh), a warm saturation; at 0 the shaper is off.</p>
+<h3 id="filter-home-again">FILTER (HOME, again)</h3>
+<div class="figs"><figure class="shot"><img src="img/filter.png" alt="FILTER: the LP24&#x27;s response with its cutoff marked" loading="lazy"><figcaption>FILTER</figcaption></figure></div>
+<p>The filter's response, at the cutoff the voice has right now.</p>
+<div class="table" tabindex="0" role="region" aria-label="Table: FILTER (HOME, again) (ALGORITHM, K1, K2, K3, K4)"><table><thead><tr><th>ALGORITHM</th><th>K1</th><th>K2</th><th>K3</th><th>K4</th></tr></thead><tbody><tr><td>LP24, LP12, BP or HP</td><td>CUTOFF</td><td>RES</td><td>MORPH (later)</td><td>KEY</td></tr></tbody></table></div>
+<ul><li><strong>LP24</strong>: a four-pole ladder with a saturating input, the dark, round classic Reese.</li><li><strong>LP12</strong>: two poles, brighter and more open.</li><li><strong>BP</strong>: band-pass, thin and nasal.</li><li><strong>HP</strong>: high-pass, for the top of a layered sound.</li></ul>
+<p><strong>CUTOFF</strong> runs from 20 Hz to 20 kHz. <strong>RES</strong> takes the LP24 to the edge of self-oscillation and the others to a sharp peak. <strong>KEY</strong> sets how far the cutoff follows the note: at 0 every note has the same cutoff; at 100 % it tracks the pitch exactly. The cutoff is as set at C2 and moves from there.</p>
+<h3 id="osc-a-and-osc-b-edit">OSC A and OSC B (EDIT)</h3>
+<div class="figs"><figure class="shot"><img src="img/osc-a-swarm.png" alt="OSC A with eight unison voices fanned out by DETUNE" loading="lazy"><figcaption>OSC A</figcaption></figure></div>
+<p>One cycle of the wave, with its unison voices fanned out by DETUNE and brighter or dimmer by BLEND.</p>
+<div class="table" tabindex="0" role="region" aria-label="Table: OSC A and OSC B (EDIT) (ALGORITHM, K1, K2, K3, K4)"><table><thead><tr><th>ALGORITHM</th><th>K1</th><th>K2</th><th>K3</th><th>K4</th></tr></thead><tbody><tr><td>SAW, SQUARE, TRIANGLE, SINE or PULSE</td><td>WARP (later)</td><td>AMOUNT (later)</td><td>VOICES</td><td>DETUNE</td></tr></tbody></table></div>
+<p><strong>VOICES</strong> stacks 1 to 8 unison voices. <strong>DETUNE</strong> spreads them: fine near zero, wide at the top, with the outer voices up to 40 cents away. The waves are band-limited, so high notes stay clean.</p>
+<h3 id="tune-edit-third-press">TUNE (EDIT, third press)</h3>
+<div class="figs"><figure class="shot"><img src="img/tune.png" alt="TUNE: the beat across the keyboard, and the unison across the stereo" loading="lazy"><figcaption>TUNE</figcaption></figure></div>
+<p>The beat's rate across the keyboard, with a dot on the note playing, and every unison voice placed across the stereo.</p>
+<div class="table" tabindex="0" role="region" aria-label="Table: TUNE (EDIT, third press) (ALGORITHM, K1, K2, K3, K4)"><table><thead><tr><th>ALGORITHM</th><th>K1</th><th>K2</th><th>K3</th><th>K4</th></tr></thead><tbody><tr><td>BEAT FOLLOWS: THE KEY, or NOTHING: FIXED</td><td>B PITCH</td><td>BEAT</td><td>WIDTH</td><td>BLEND</td></tr></tbody></table></div>
+<ul><li><strong>THE KEY</strong>: BEAT is set in cents (up to 30), so the beat speeds up with the note, doubling every octave. That's the classic Reese: at 7 cents, C2 beats about once every four seconds.</li><li><strong>NOTHING: FIXED</strong>: BEAT is set in hertz (up to 6), so every note beats at the same rate.</li></ul>
+<p><strong>B PITCH</strong> moves oscillator B by up to two octaves either way, for fifths and octaves; BEAT then works on top. <strong>WIDTH</strong> pans the unison voices across the stereo. <strong>BLEND</strong> sets the outer voices against the middle ones: at 100 % all are equal, lower and the sound focuses on the middle.</p>
+<h3 id="mix-edit-fourth-press">MIX (EDIT, fourth press)</h3>
+<div class="figs"><figure class="shot"><img src="img/mix-techstep.png" alt="MIX: the levels of A, B, the sub and the noise" loading="lazy"><figcaption>MIX</figcaption></figure></div>
+<div class="table" tabindex="0" role="region" aria-label="Table: MIX (EDIT, fourth press) (ALGORITHM, K1, K2, K3, K4)"><table><thead><tr><th>ALGORITHM</th><th>K1</th><th>K2</th><th>K3</th><th>K4</th></tr></thead><tbody><tr><td>SUB: SINE or TRI, one or two octaves down</td><td>A - B</td><td>SUB</td><td>NOISE</td><td>SUB PATH</td></tr></tbody></table></div>
+<p><strong>A - B</strong> crossfades the oscillators (0 all A, 100 all B, 50 both at once). <strong>SUB</strong> is a clean sine or triangle under the note; <strong>NOISE</strong> adds white noise for air and grit. <strong>SUB PATH CLEAN</strong> sends the sub past the shaper and filter, so the low end stays clean however filthy the rest gets; <strong>THRU</strong> sends it through with A and B.</p>
+<h3 id="amp-env">AMP (ENV)</h3>
+<div class="figs"><figure class="shot"><img src="img/amp.png" alt="AMP: the envelope&#x27;s shape, with the note&#x27;s place on it" loading="lazy"><figcaption>AMP</figcaption></figure></div>
+<div class="table" tabindex="0" role="region" aria-label="Table: AMP (ENV) (ALGORITHM, K1, K2, K3, K4)"><table><thead><tr><th>ALGORITHM</th><th>K1</th><th>K2</th><th>K3</th><th>K4</th></tr></thead><tbody><tr><td>EXP or LINEAR</td><td>ATTACK</td><td>DECAY</td><td>SUSTAIN</td><td>RELEASE</td></tr></tbody></table></div>
+<p>The note's volume. <strong>EXP</strong> curves like an analogue envelope; <strong>LINEAR</strong> runs in straight lines. Attack runs from half a millisecond to 5 seconds, decay and release from 1 millisecond to 10 seconds. A dot rides the shape while a note plays.</p>
+<h3 id="voice-glo">VOICE (GLO)</h3>
+<div class="figs"><figure class="shot"><img src="img/voice.png" alt="VOICE in MONO" loading="lazy"><figcaption>VOICE</figcaption></figure></div>
+<div class="table" tabindex="0" role="region" aria-label="Table: VOICE (GLO) (ALGORITHM, K1, K2, K3, K4)"><table><thead><tr><th>ALGORITHM</th><th>K1</th><th>K2</th><th>K3</th><th>K4</th></tr></thead><tbody><tr><td>MONO or LEGATO</td><td>GLIDE</td><td>BEND</td><td>PHASE</td><td>VELOCITY</td></tr></tbody></table></div>
+<ul><li><strong>MONO</strong>: every note starts the AMP envelope again, and glides whenever GLIDE is up.</li><li><strong>LEGATO</strong>: a note played while another is held carries on from it without starting the envelope again, and glides to it; a note from silence starts fresh, with no glide.</li></ul>
+<p><strong>GLIDE</strong> is the time to slide to the new note (up to 2 seconds). <strong>BEND</strong> is the pitch bend's range in semitones. <strong>PHASE</strong> sets how each note's oscillators start: FREE (still running, as an analogue synth), RESET (the same start every time, for punch and for sampling) or RANDOM. <strong>VELOCITY</strong> sets how much a harder note plays louder.</p>
+<h3 id="setup-glo-again">SETUP (GLO, again)</h3>
+<p>What the FM-1 is doing: <strong>CPU</strong> is the audio's load, <strong>VOICE</strong> the voice's own share (average and peak), and <strong>DROPOUTS</strong> counts the times the audio ran late. If the FM-1 runs short of time, UNDERTOW drops unison voices to keep the sound going, and <strong>UNISON</strong> shows how many it allows.</p>
+<div class="table" tabindex="0" role="region" aria-label="Table: SETUP (GLO, again) (ALGORITHM, K1, K2, K3, K4)"><table><thead><tr><th>ALGORITHM</th><th>K1</th><th>K2</th><th>K3</th><th>K4</th></tr></thead><tbody><tr><td>MIDI IN: ANY, or CH 1–16</td><td>CLOCK (later)</td><td>BPM</td><td>PRESSURE (later)</td><td>TUNE</td></tr></tbody></table></div>
+<p><strong>BPM</strong> sets the bassline's tempo (PLAY). <strong>TUNE</strong> moves the whole instrument by up to 50 cents.</p>
+<h2 id="patches">Patches</h2>
+<p>Six factory patches run from clean to dirty as you turn PRESETS:</p>
+<ol><li><strong>ORIGIN</strong>: two saws 7 cents apart into a low, round LP24. The 1988 Reese.</li><li><strong>WAREHOUSE</strong>: a wider beat, a little unison, wider.</li><li><strong>JUNGLE</strong>: a FIXED beat, LEGATO with a short glide, a touch of drive.</li><li><strong>SUB PRESSURE</strong>: a clean sine sub under a thin, band-passed Reese. Made for sampling.</li><li><strong>TECHSTEP</strong>: the SOFT shaper into a darker LP24, with a sub through it all.</li><li><strong>SWARM</strong>: eight unison voices on each oscillator, wide open.</li></ol>
+<p>Change anything and press <strong>SAVE</strong> to keep it in that patch. Hold SAVE for a second to bring back the factory version; it isn't saved until you press SAVE again, so turning PRESETS away and back brings your saved one back. SAVE also keeps the octave, the MIDI channel, BPM, TUNE and the patch you're on for the next time you switch on.</p>
+<h2 id="midi">MIDI</h2>
+<p>UNDERTOW plays from MIDI on USB and the TRS jack: notes, pitch bend, the sustain pedal (CC64) and all notes off (CC120, CC123), on any channel or on the one set on SETUP. Its own keys go out over USB, on that channel (or channel 1).</p>
+<h2 id="sampling-into-an-mpc">Sampling into an MPC</h2>
+<p>For clean samples, pick <strong>RESET</strong> on VOICE (every note starts the same), <strong>SUB PATH CLEAN</strong> for the low end, and leave the beat slow (THE KEY, a low BEAT) so a short sample loops without a jump in its movement. Over USB the FM-1 is also an audio interface, so you can record it straight into a computer. PRINT, which plays evenly spaced notes ready to chop, comes in a later build.</p>
+<h2 id="coming-next">Coming next</h2>
+<ul><li><strong>Movement</strong>: ENV 1, ENV 2, LFO 1 and LFO 2 drawn point by point; the mod matrix on the black keys; velocity, pressure, the mod wheel and the key as sources.</li><li><strong>Filth</strong>: the warps, the eight shaping algorithms, NOTCH, COMB and FORMANT, and DIRT, PHASER, CHORUS, SQUASH, EQ and REVERB.</li><li><strong>Samples and PRINT</strong>: maths waves, single cycles, wavetables and samples as oscillators; PRINT for the MPC.</li></ul>
+<p>UNDERTOW is built on fm1-base by Charles Vestal and felucca-bsp, from Felucca by Leo Kuroshita, Hügelton Instruments. It's GPL-3.0: change it, share it, and share your changes. M-VAVE and FM-1 are trademarks of their owners; UNDERTOW is not affiliated with M-VAVE.</p>
+</main>
+</div>
+</body>
+</html>

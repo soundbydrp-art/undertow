@@ -1,0 +1,77 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Andy (soundbydrp-art) */
+/* UNDERTOW's voice: two oscillators of up to 8 unison voices beating against each other, a sub and noise, the SOFT
+ * shaper, the filter (LP24 ladder, LP12, BP, HP), the AMP envelope; one note at a time, MONO or LEGATO, with glide.
+ * The patch P is the UI's to write (a byte at a time); everything else here is the render's: call the note functions
+ * from the render (app.c queues the keys to it). dv is what the screen reads back. */
+#pragma once
+#include <stdint.h>
+
+#define DSP_FS 44100.0f
+#define DSP_NUNI 8                       /* unison voices per oscillator, at most */
+#define DSP_SCOPE 4096u                  /* the output's last samples, for the scope */
+
+enum { W_SAW, W_SQUARE, W_TRI, W_SINE, W_PULSE, W_N };
+enum { F_LP24, F_LP12, F_BP, F_HP, F_N };
+enum { SUB_SINE1, SUB_SINE2, SUB_TRI1, SUB_TRI2, SUB_N };   /* a sine or triangle, one or two octaves down */
+enum { PH_FREE, PH_RESET, PH_RANDOM, PH_N };
+enum { VM_MONO, VM_LEGATO, VM_N };
+enum { BM_KEY, BM_FIXED, BM_N };
+enum { SH_SOFT, SH_N };
+enum { EC_EXP, EC_LIN, EC_N };
+enum { ST_IDLE, ST_A, ST_D, ST_S, ST_R };
+
+/* a patch: every value 0..100 unless its comment says otherwise */
+typedef struct {
+    uint8_t wave[2], voices[2], detune[2];   /* W_*; 1..8; DETUNE */
+    int8_t bpitch;                       /* B PITCH, semitones -24..24 */
+    uint8_t beat, beat_mode, width, blend;   /* BEAT, BM_*, WIDTH, BLEND */
+    uint8_t mix, sub, sub_wave, sub_clean, noise;   /* A-B (0 all A), SUB, SUB_*, SUB PATH (1 CLEAN), NOISE */
+    uint8_t shaper, drive;               /* SH_*, DRIVE */
+    uint8_t ftype, cutoff, res, morph, key;   /* F_*, CUTOFF, RES, MORPH (later), KEY */
+    uint8_t a, d, s, r, curve;           /* AMP: ATTACK, DECAY, SUSTAIN, RELEASE, EC_* */
+    uint8_t mode, glide, bend, phase, velo, level;   /* VM_*, GLIDE, BEND (semitones 0..24), PH_*, VELOCITY, LEVEL */
+    uint8_t rsv[4];
+} patch_t;
+
+typedef struct {
+    float note, f0, beat_hz, beat_ph, env, peak, period, cutoff;   /* the voice now: its pitch (MIDI, gliding),
+                                                                    * the beat (Hz, its phase 0..1), the amp, the
+                                                                    * last block's peak, a cycle in samples, the
+                                                                    * filter's cutoff (Hz) */
+    int32_t held;                        /* the note held, -1 none */
+    uint32_t stage, scope_w, wrap_at, uni_cap, blocks;   /* ST_*; the scope's next write, where the note's cycle last
+                                                          * began; unison voices allowed; blocks rendered */
+    float uph[2][DSP_NUNI];              /* each unison voice's phase, 0..1 */
+} dsp_view_t;
+
+extern patch_t P;
+extern volatile dsp_view_t dv;
+extern float dsp_scope[DSP_SCOPE];
+
+void dsp_init(void);                     /* builds the wave tables (about 0.2 s) */
+void dsp_note_on(int32_t note, int32_t vel);
+void dsp_note_off(int32_t note);
+void dsp_all_off(void);
+void dsp_sustain(int on);
+void dsp_bend(float amount);             /* -1 .. 1, times BEND */
+void dsp_tune(float cents);
+void dsp_render(float *l, float *r, uint32_t n);   /* n a multiple of 8 */
+void dsp_panic(void);
+void dsp_shed(void);                     /* one unison voice fewer per oscillator (down to 2): the CPU guard */
+void dsp_unshed(void);                   /* all 8 allowed again */
+
+/* for the screen */
+const int16_t *dsp_table(uint32_t wave, float hz, uint32_t *len, float *scale);   /* the table a wave plays at hz:
+                                                                                * len + 1 points; times scale, the wave */
+float dsp_filter_mag(float hz);          /* the filter's gain at hz, at the cutoff the voice has now */
+float dsp_beat_cents(uint32_t beat);
+float dsp_beat_fixed_hz(uint32_t beat);
+float dsp_cutoff_law(uint32_t cutoff);   /* Hz */
+float dsp_time_law(uint32_t v, int attack);   /* seconds */
+float dsp_glide_law(uint32_t v);         /* seconds */
+float dsp_detune_cents(uint32_t d);      /* the outer unison voices' offset, cents */
+float dsp_res_k(uint32_t res);           /* the ladder's feedback, 0 .. 4 */
+float dsp_res_q(uint32_t res);           /* the SVF's Q, 0.5 .. 20 */
+float dsp_uni_pos(uint32_t v, uint32_t n);   /* unison voice v of n: its place, -1 .. 1 */
+float dsp_uni_gain(float p, uint32_t blend);  /* and its level by BLEND, 0.1 .. 1 */

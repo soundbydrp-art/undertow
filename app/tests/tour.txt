@@ -1,0 +1,51 @@
+# The audio tour (docs/audio/undertow-tour.mp3): each patch plays the bassline twice, then ORIGIN's BEAT and CUTOFF
+# turned while a note holds. python3 base/tools/build.py app --host, then
+#   app/build/host/undertow_host app/tests/tour.txt app/build/host
+# and ffmpeg -i app/build/host/tour.wav -b:a 192k docs/audio/undertow-tour.mp3
+wait 900
+master 4096
+wait 50
+wav tour.wav
+tap PLAY
+wait 5620
+tap PLAY
+wait 400
+turn PRESET 1
+tap PLAY
+wait 5620
+tap PLAY
+wait 400
+turn PRESET 1
+tap PLAY
+wait 5620
+tap PLAY
+wait 400
+turn PRESET 1
+tap PLAY
+wait 5620
+tap PLAY
+wait 400
+turn PRESET 1
+tap PLAY
+wait 5620
+tap PLAY
+wait 400
+turn PRESET 1
+tap PLAY
+wait 5620
+tap PLAY
+wait 600
+turn PRESET 1
+wait 50
+expect patch 0
+key 0 down 110
+wait 800
+turn K1 -40 30
+turn K1 60 100
+wait 600
+turn K3 30 60
+turn K3 -30 60
+wait 400
+key 0 up
+wait 900
+wavstop
