@@ -40,8 +40,16 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
   0x856014 Puya, 0xB36014 UC25HQ80). The artifact couldn't be downloaded from the cloud session (its blob host is
   blocked), so the package itself wasn't opened here.
 - Installing: a dev package needs the command-line installer (`python3 base/tools/fm1_install.py undertow.fwsc`,
-  mido + python-rtmidi, from a recursive clone); the web installer comes with a release site (a tag vX.Y or
-  vX.Y-beta builds a signed release; base/tools/make_site.py then needs that package). A tag is Andy's call.
+  mido + python-rtmidi, from a recursive clone); the web installer comes with a release site.
+- Releasing: Claude sessions can't push tags (the git proxy answers 403), so Andy publishes the release on GitHub's
+  website (Releases > new, a new tag vX.Y or vX.Y-beta on main, pre-release for -beta), which makes the tag and
+  starts release.yml; its prepare job turns the empty release back into a draft, the build fills it, verify
+  publishes it. If the website's tag doesn't start the workflow, run release.yml with workflow_dispatch on the tag
+  (`gh workflow run release.yml --ref vX.Y`: a dispatch on a tag ref builds as a tag). Then run site.yml (Actions >
+  Site for a release, the version without the v): make_site.py with the release's package into docs/ on main, the
+  emulator and words taken from docs/ (rebuild them first with `./make_docs.sh VERSION`). Pages serves main /docs.
+- 0.1-beta: Andy said "tag it" on 2026-12-05; the tag push was refused, the workflow changes are in (fae1585); waiting
+  on him to publish the release and switch Pages on.
 - Audio tour: `app/build/host/undertow_host app/tests/tour.txt app/build/host`, then
   `ffmpeg -i app/build/host/tour.wav -b:a 192k docs/audio/undertow-tour.mp3`.
 
