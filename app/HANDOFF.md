@@ -1,7 +1,7 @@
 # UNDERTOW — handoff
 
 Paste this into a new session to resume. Last updated 2026-12-05 (0.1, phase 1: the voice; emulator and host
-simulator done, the device build set up but not yet run or measured on an FM-1).
+simulator done, the device build passing on GitHub Actions, not yet installed or measured on an FM-1).
 
 ## What it is
 Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
@@ -33,8 +33,15 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
   Chrome: the pages load, the emulator switches on, draws and plays (only 404: emu/reader/words.js, the optional
   fm1-reader voice).
 - Device: GitHub Actions > "Build and attest firmware" > Run workflow (workflow_dispatch builds ./build.sh, the
-  .rfm1, runs the tests); download the `packages` artifact for undertow.fwsc. Not run yet. A tag vX.Y makes a release.
-  Check any package with fwsc_ids.py (both flash IDs present) before flashing (as KEYS' handoff says).
+  .rfm1, runs the tests); the run's `packages` artifact holds undertow.fwsc. First run 2026-12-05 (run 47520868375,
+  commit 3824823): build, tests and attestation all passed; app 136,288 B of the 581 KB slot, RAM .data+.bss
+  31,484 of 98,304 B, .ram_text 3,408 of 32,768 B, pool 191,460 of 344,064 B, package 616,816 B, identity FM-1_7400;
+  no soft-double routines. The storage it's built with accepts both flash chips (base/device/fm1_flash_ok.h:
+  0x856014 Puya, 0xB36014 UC25HQ80). The artifact couldn't be downloaded from the cloud session (its blob host is
+  blocked), so the package itself wasn't opened here.
+- Installing: a dev package needs the command-line installer (`python3 base/tools/fm1_install.py undertow.fwsc`,
+  mido + python-rtmidi, from a recursive clone); the web installer comes with a release site (a tag vX.Y or
+  vX.Y-beta builds a signed release; base/tools/make_site.py then needs that package). A tag is Andy's call.
 - Audio tour: `app/build/host/undertow_host app/tests/tour.txt app/build/host`, then
   `ffmpeg -i app/build/host/tour.wav -b:a 192k docs/audio/undertow-tour.mp3`.
 
@@ -93,8 +100,9 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
   data windows then (the design doc: 64 patches, ~90 KB), migrating "UT01" sessions.
 
 ## Not done yet (next steps, in order)
-1. On the FM-1: run the workflow, check the package's flash IDs, install, play, read SETUP's CPU and VOICE figures
-   with SWARM (16 voices) and with ORIGIN; listen for dropouts. If it runs hot: move dsp_render's hot loops to RAM
+1. On the FM-1: Andy turns on Pages and picks the install route (a v0.1-beta tag for a web installer, or the
+   command-line installer with the Actions package); install, play, read SETUP's CPU and VOICE figures with SWARM
+   (16 voices) and with ORIGIN; listen for dropouts. If it runs hot: move dsp_render's hot loops to RAM
    (PLAT_RAM_CODE, always_inline helpers), run the filter mono when WIDTH is 0, or give osc B to the second core.
 2. Andy's ears on the tour and the emulator; then phase 2 (MOVEMENT): the SHAPE editor (points, curves, stock
    shapes, the black-key tools), TIMING pages, the MOD pages on the black keys with their lights, VEL/PRESS/WHEEL/KEY.
