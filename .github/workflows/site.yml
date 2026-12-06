@@ -46,5 +46,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A docs
+          if git diff --cached --quiet; then echo "docs/ already holds this site"; exit 0; fi
           git commit -q -m "Site for UNDERTOW $VERSION (base/tools/make_site.py)"
           git push origin HEAD:main

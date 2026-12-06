@@ -1,7 +1,7 @@
 # UNDERTOW — handoff
 
-Paste this into a new session to resume. Last updated 2026-12-05 (0.1, phase 1: the voice; emulator and host
-simulator done, the device build passing on GitHub Actions, not yet installed or measured on an FM-1).
+Paste this into a new session to resume. Last updated 2026-12-06 (0.1-beta released: phase 1, the voice; the web
+installer is live; not yet installed or measured on an FM-1).
 
 ## What it is
 Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
@@ -48,8 +48,17 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
   (`gh workflow run release.yml --ref vX.Y`: a dispatch on a tag ref builds as a tag). Then run site.yml (Actions >
   Site for a release, the version without the v): make_site.py with the release's package into docs/ on main, the
   emulator and words taken from docs/ (rebuild them first with `./make_docs.sh VERSION`). Pages serves main /docs.
-- 0.1-beta: Andy said "tag it" on 2026-12-05; the tag push was refused, the workflow changes are in (fae1585); waiting
-  on him to publish the release and switch Pages on.
+- 0.1-beta, released 2026-12-06 (pre-release): Andy published it on the website (the form pre-filled by
+  releases/new?tag=v0.1-beta&target=main&title=UNDERTOW+0.1-beta&prerelease=1), run 47635274942 built, tested,
+  attested and published it: undertow-0.1-beta.fwsc 616,816 B, identity FM-1_74000100, sha256 6a3dbc39...dce3 (matches
+  SHA256SUMS). The site (docs/, Pages from main /docs) was made here with make_site.py from that package:
+  soundbydrp-art.github.io/undertow (install/, emu/ showing 0.1-BETA, manual/, audio/). From a session: `gh release
+  download` is refused (GraphQL), but `gh api repos/OWNER/REPO/releases/assets/ID -H 'Accept: application/octet-stream'`
+  works. Pages first failed: it was set to the repo's root, where Jekyll chokes on fm1-base's markdown; /docs has
+  .nojekyll.
+- The newer FM-1's screen: lcd_panel (M-VAVE's own panel set-up) is on by default, which the B36014 units need for
+  their colours. If Andy's screen shows noise, set `lcd_slow_newer = true` in fm1.toml (12 MHz on newer units only;
+  a full canvas then takes ~3x as long to send, so the animated pages would want fewer redraws).
 - Audio tour: `app/build/host/undertow_host app/tests/tour.txt app/build/host`, then
   `ffmpeg -i app/build/host/tour.wav -b:a 192k docs/audio/undertow-tour.mp3`.
 
@@ -108,9 +117,9 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
   data windows then (the design doc: 64 patches, ~90 KB), migrating "UT01" sessions.
 
 ## Not done yet (next steps, in order)
-1. On the FM-1: Andy turns on Pages and picks the install route (a v0.1-beta tag for a web installer, or the
-   command-line installer with the Actions package); install, play, read SETUP's CPU and VOICE figures with SWARM
-   (16 voices) and with ORIGIN; listen for dropouts. If it runs hot: move dsp_render's hot loops to RAM
+1. On the FM-1: Andy installs 0.1-beta from soundbydrp-art.github.io/undertow/install/ (Chrome or Edge, USB), plays
+   it, reads SETUP's CPU and VOICE figures with SWARM (16 voices) and with ORIGIN; listen for dropouts; check the
+   screen (colours, noise). If it runs hot: move dsp_render's hot loops to RAM
    (PLAT_RAM_CODE, always_inline helpers), run the filter mono when WIDTH is 0, or give osc B to the second core.
 2. Andy's ears on the tour and the emulator; then phase 2 (MOVEMENT): the SHAPE editor (points, curves, stock
    shapes, the black-key tools), TIMING pages, the MOD pages on the black keys with their lights, VEL/PRESS/WHEEL/KEY.
