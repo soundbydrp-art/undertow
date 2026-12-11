@@ -265,7 +265,8 @@ the end. **VELOCITY** lets a softer note lower the envelope: at 0 every note get
 
 **TRIG**: **FREE** runs on across notes; **NOTE** starts it at PHASE with every note; **ONCE** plays one cycle from
 PHASE at each note, then holds at its end. **FADE** brings the LFO in gradually after a note starts, over up to 10
-seconds (OFF: at once). **PHASE** is where NOTE and ONCE start in the cycle, marked STARTS on the shape.
+seconds (OFF: at once); a note played while another is held carries on without fading in again. **PHASE** is where
+NOTE and ONCE start in the cycle, marked STARTS on the shape.
 
 ### MOD and MOD 2 (SEL)
 
@@ -336,8 +337,8 @@ Eight factory patches run from clean to filthy as you turn PRESETS:
    (ENV 2 on PITCH). Play a note while another is held and it slides there instead, with no drop.
 6. **TECHSTEP**: the SOFT shaper into a darker LP24, with a sub through it all. ENV 1 swells the filter open over
    two thirds of a second and holds it there while the key is down.
-7. **WOBBLE**: LFO 1, a sine at 1/8 of the BPM, wobbles CUTOFF and DRIVE, starting from the bottom at each note.
-   Push the mod wheel up and it wobbles twice as fast.
+7. **WOBBLE**: LFO 1, a sine with a cycle every eighth note at the BPM, wobbles CUTOFF and DRIVE, starting from the
+   bottom at each note. Push the mod wheel up and it wobbles twice as fast.
 8. **SWARM**: eight unison voices on each oscillator, wide open.
 
 Change anything and press **SAVE** to keep it in that patch, with its shapes and matrix. Hold SAVE for a second to
