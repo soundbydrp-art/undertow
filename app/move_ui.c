@@ -424,7 +424,7 @@ static int move_algo_turn(int32_t e)
         app_say(dest_name(mv.mdest), D_DEAD_MASK >> mv.mdest & 1u ? "IN A LATER BUILD" : dest_group(mv.mdest));
     } else if (g >= 0 && page_shape(ui.page)) {   /* the stock shapes, YOURS first: each heard as it lands */
         P.g[g].stock = (uint8_t)clamp((int32_t)P.g[g].stock + d, 0, STOCK_N - 1);
-        app_say(stock_name(P.g[g].stock), P.g[g].stock ? "EDIT IT AND IT BECOMES YOURS" : "");
+        app_say(stock_name(P.g[g].stock), "");
     } else if (g >= 0) {
         P.g[g].mode = (uint8_t)clamp((int32_t)P.g[g].mode + d, 0, TM_N - 1);
         app_say("MODE", G_IS_LFO(g) ? LMODE_NAME[P.g[g].mode] : EMODE_NAME[P.g[g].mode]);
@@ -596,9 +596,10 @@ static void draw_shape_page(uint32_t g)
     text_cat(t, " PTS");
     text_r(230, 6, &FONT_T, t, UC_LBL);
     draw_shape(g, &v, top, bot, 1);
+    if (P.g[g].stock) cv_text(SX0, bot + 2, &FONT_T, "EDIT IT AND IT BECOMES YOURS", UC_LBL);
     if (!lfo && v.hold && v.hold <= v.n) {   /* where SUSTAIN holds */
         int32_t sx = shape_x(v.p[v.hold - 1u].t), sy = shape_y(v.p[v.hold - 1u].lv, 0, top, bot);
-        text_c(sx, sy - 18 < top ? sy + 6 : sy - 18, &FONT_T, "S", col);
+        text_r(sx - 7, sy - 16 < top ? sy + 5 : sy - 16, &FONT_T, "S", col);   /* (left of the point's guide) */
     }
     pos = pos_of(g, &v);
     i = pos / 2u;
@@ -657,7 +658,7 @@ static void draw_timing_page(uint32_t g)
     } else {
         if (s->mode == TM_SYNC) { text_cat(a, DIV_NAME[s->div % NDIV]); text_cat(b, "A CYCLE, TO THE TEMPO"); }
         else if (s->mode == TM_KEY) { text_cat(a, RATIO_NAME[s->ratio % NRATIO]); text_cat(b, "THE NOTE'S FREQUENCY"); }
-        else { lfo_hz_text(lfo_hz(s->rate), a, &u); text_cat(a, " "); text_cat(a, u); text_cat(b, "A CYCLE A SECOND"); }
+        else { lfo_hz_text(lfo_hz(s->rate), a, &u); text_cat(a, " "); text_cat(a, u); text_cat(b, "CYCLES A SECOND"); }
         cv_text(10, 120, &FONT_B, a, UC_TXT);
         cv_text(14 + text_w(&FONT_B, a), 123, &FONT_T, b, UC_LBL);
         cv_text(10, 142, &FONT_T, s->trig == TR_FREE ? "RUNS ON ACROSS NOTES" :

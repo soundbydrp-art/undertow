@@ -265,3 +265,114 @@ wait 30
 expect uni 8
 turn PRESET -1
 wait 30
+# the movement's pages: ENV opens AMP, then ENV 1 SHAPE, TIMING, ENV 2's; LFO the LFOs'; SEL MOD and MOD 2
+tap ENV
+wait 30
+expect page 6
+tap ENV
+wait 30
+expect page 7
+tap ENV
+tap ENV
+tap ENV
+wait 30
+expect page 10
+tap ENV
+wait 30
+expect page 6
+tap LFO
+wait 30
+expect page 11
+tap SEL
+wait 30
+expect page 15
+tap SEL
+wait 30
+expect page 16
+# SHAPE: ENV 1 plays the stock ADSR (5 points); a + turned becomes a point, and the shape becomes YOURS
+tap ENV
+tap ENV
+wait 30
+expect page 7
+expect stock 1
+expect pts 5
+turn K1 1
+wait 30
+expect spos 1
+turn K3 5
+wait 30
+expect pts 6
+expect stock 0
+expect spos 2
+expect dirty 1
+# UNDO (F#5): back to the stock ADSR; a black key here is a tool, not a note
+key 25 down 100
+wait 30
+expect note -1
+key 25 up
+wait 30
+expect stock 1
+expect pts 5
+# X2 (F#3): ADSR doubled, its two halves meeting at 0: 9 points; UNDO again
+key 1 down 100
+wait 30
+key 1 up
+wait 30
+expect pts 9
+key 25 down 100
+wait 30
+key 25 up
+wait 30
+expect pts 5
+# MOD: A#4 picks CUTOFF; a depth pauses at 0 for two clicks, then moves; back down it stops at 0
+tap SEL
+wait 30
+expect page 15
+key 3 down 100
+wait 30
+expect note -1
+key 3 up
+wait 30
+expect mdest 3
+key 17 down 100
+wait 30
+key 17 up
+wait 30
+expect mdest 17
+turn K1 1
+wait 30
+turn K1 1
+wait 30
+expect m1 0
+turn K1 1
+wait 30
+expect m1 1
+turn K1 1
+wait 30
+turn K1 1
+wait 30
+expect m1 3
+expect moved 131072
+turn K1 -1
+wait 30
+turn K1 -1
+wait 30
+turn K1 -1
+wait 30
+turn K1 -1
+wait 30
+expect m1 0
+# SEL held with a black key, from another page: there, MOD with that destination (G#3: BEAT)
+tap HOME
+wait 30
+expect page 0
+press SEL
+wait 30
+key 3 down 100
+wait 30
+key 3 up
+wait 30
+release SEL
+wait 30
+expect page 15
+expect mdest 3
