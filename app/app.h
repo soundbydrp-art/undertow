@@ -14,11 +14,13 @@
 #define APP_OVERLOAD                     /* a block over 90 % of its time: unison voices shed (dsp_shed) */
 void app_overload(void);
 
-/* the store: the session (the patches as saved, the settings) and the panel calibration (the platform's) */
 /* the store's objects (numbers kept from release to release): the settings, the panel's calibration, and since 0.2
- * each patch slot its own (a patch with its shapes and matrix is ~820 bytes: six outgrew the settings' 3840) */
-enum { OBJ_SESSION, OBJ_PANEL, OBJ_PATCH0, OBJ_PATCH5 = OBJ_PATCH0 + 5, OBJ_NOBJ };
-#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0x97000u, 0x99000u, 0x9B000u, 0x9D000u, 0x9F000u, 0xA1000u}
+ * each patch its own, by the patch's number (app.c PT_*: a patch with its shapes and matrix is ~820 bytes, and six
+ * outgrew the settings' 3840). The 64 saved patches of a later build will want the store's pool instead of a pair
+ * each */
+enum { OBJ_SESSION, OBJ_PANEL, OBJ_PATCH0, OBJ_PATCH7 = OBJ_PATCH0 + 7, OBJ_NOBJ };
+#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0x97000u, 0x99000u, 0x9B000u, 0x9D000u, 0x9F000u, 0xA1000u, 0xA3000u, \
+                       0xA5000u}
 
 /* the contract: the platform calls these */
 void app_init(void);                     /* boot: the engine's tables, then the saved session (or the factory's) */

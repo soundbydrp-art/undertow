@@ -43,8 +43,22 @@ static uint16_t blend(uint16_t fg, uint16_t bg, uint32_t a)   /* fg over bg, a o
 static int32_t iround(float x) { return (int32_t)(x + (x >= 0.0f ? 0.5f : -0.5f)); }
 
 /* ---------------------------------------------------------------------------------------------- patches --- */
-#define NPATCH 6u
-static const char *const PATCH_NAME[NPATCH] = {"ORIGIN", "WAREHOUSE", "JUNGLE", "SUB PRESSURE", "TECHSTEP", "SWARM"};
+/* A patch keeps its number (and its store object) from one release to the next: a new one takes the next number,
+ * and its place in PRESETS' order */
+enum { PT_ORIGIN, PT_WAREHOUSE, PT_JUNGLE, PT_SUB_PRESSURE, PT_TECHSTEP, PT_SWARM, PT_808_REESE, PT_WOBBLE, NPATCH };
+#define NPATCH1 6u                       /* 0.1's */
+static const char *const PATCH_NAME[NPATCH] = {"ORIGIN", "WAREHOUSE", "JUNGLE", "SUB PRESSURE", "TECHSTEP", "SWARM",
+                                               "808 REESE", "WOBBLE"};
+static const uint8_t ORDER[NPATCH] = {    /* PRESETS, clean to filthy: the patch at each place */
+    PT_ORIGIN, PT_WAREHOUSE, PT_JUNGLE, PT_SUB_PRESSURE, PT_808_REESE, PT_TECHSTEP, PT_WOBBLE, PT_SWARM};
+static uint32_t place_of(uint32_t id)    /* its place in ORDER */
+{
+    uint32_t k;
+    for (k = 0; k < NPATCH; k++)
+        if (ORDER[k] == id) return k;
+    return 0;
+}
+_Static_assert(OBJ_PATCH0 + NPATCH == OBJ_NOBJ, "a store object for each patch (app.h)");
 static const patch_t FACTORY[NPATCH] = {
     {   /* ORIGIN: two saws 7 cents apart into a low, round LP24: the 1988 Reese */
         .wave = {W_SAW, W_SAW}, .voices = {1, 1}, .detune = {0, 0}, .bpitch = 0, .beat = 40, .beat_mode = BM_KEY,
@@ -58,22 +72,25 @@ static const patch_t FACTORY[NPATCH] = {
         .shaper = SH_SOFT, .drive = 14, .ftype = F_LP24, .cutoff = 50, .res = 24, .key = 30,
         .a = 4, .d = 60, .s = 85, .r = 32, .curve = EC_EXP,
         .mode = VM_MONO, .glide = 0, .bend = 2, .phase = PH_FREE, .velo = 30, .level = 62},
-    {   /* JUNGLE: a FIXED beat, a short glide between overlapping notes, a touch of drive */
+    {   /* JUNGLE: a FIXED beat, a short glide between overlapping notes, a touch of drive; ENV 1 opens the filter
+         * on each note (factory_move) */
         .wave = {W_SAW, W_SAW}, .voices = {1, 1}, .detune = {0, 0}, .bpitch = 0, .beat = 45, .beat_mode = BM_FIXED,
         .width = 0, .blend = 100, .mix = 50, .sub = 0, .sub_wave = SUB_SINE1, .sub_clean = 1, .noise = 0,
-        .shaper = SH_SOFT, .drive = 28, .ftype = F_LP24, .cutoff = 49, .res = 32, .key = 50,
+        .shaper = SH_SOFT, .drive = 28, .ftype = F_LP24, .cutoff = 42, .res = 32, .key = 50,
         .a = 0, .d = 45, .s = 70, .r = 20, .curve = EC_EXP,
         .mode = VM_LEGATO, .glide = 14, .bend = 2, .phase = PH_RESET, .velo = 40, .level = 72},
-    {   /* SUB PRESSURE: a clean sine sub under a thin Reese, made for sampling into the MPC */
+    {   /* SUB PRESSURE: a clean sine sub under a thin Reese, made for sampling into the MPC; leaning on the key
+         * opens the filter */
         .wave = {W_SAW, W_SAW}, .voices = {2, 2}, .detune = {22, 22}, .bpitch = 0, .beat = 48, .beat_mode = BM_KEY,
         .width = 30, .blend = 75, .mix = 50, .sub = 100, .sub_wave = SUB_SINE1, .sub_clean = 1, .noise = 0,
         .shaper = SH_SOFT, .drive = 10, .ftype = F_BP, .cutoff = 50, .res = 30, .key = 50,
         .a = 0, .d = 50, .s = 100, .r = 15, .curve = EC_EXP,
         .mode = VM_MONO, .glide = 0, .bend = 2, .phase = PH_RESET, .velo = 25, .level = 50},
-    {   /* TECHSTEP: the SOFT shaper into a darker LP24, resonance up, a sub through it all */
+    {   /* TECHSTEP: the SOFT shaper into a darker LP24, resonance up, a sub through it all; ENV 1 swells the
+         * filter open over a held note */
         .wave = {W_SAW, W_SAW}, .voices = {2, 2}, .detune = {26, 26}, .bpitch = 0, .beat = 50, .beat_mode = BM_KEY,
         .width = 40, .blend = 70, .mix = 50, .sub = 30, .sub_wave = SUB_SINE1, .sub_clean = 0, .noise = 0,
-        .shaper = SH_SOFT, .drive = 55, .ftype = F_LP24, .cutoff = 38, .res = 40, .key = 40,
+        .shaper = SH_SOFT, .drive = 55, .ftype = F_LP24, .cutoff = 34, .res = 40, .key = 40,
         .a = 2, .d = 60, .s = 90, .r = 25, .curve = EC_EXP,
         .mode = VM_MONO, .glide = 0, .bend = 2, .phase = PH_FREE, .velo = 30, .level = 63},
     {   /* SWARM: eight unison voices on each oscillator, wide open */
@@ -82,16 +99,79 @@ static const patch_t FACTORY[NPATCH] = {
         .shaper = SH_SOFT, .drive = 12, .ftype = F_LP12, .cutoff = 62, .res = 14, .key = 60,
         .a = 10, .d = 70, .s = 90, .r = 40, .curve = EC_EXP,
         .mode = VM_MONO, .glide = 0, .bend = 2, .phase = PH_RANDOM, .velo = 30, .level = 52},
+    {   /* 808 REESE: a clean sine sub that drops in pitch on ENV 2 at each new note (a slide keeps it), a thin
+         * Reese on top */
+        .wave = {W_SAW, W_SAW}, .voices = {1, 1}, .detune = {0, 0}, .bpitch = 0, .beat = 44, .beat_mode = BM_KEY,
+        .width = 20, .blend = 70, .mix = 50, .sub = 100, .sub_wave = SUB_SINE1, .sub_clean = 1, .noise = 0,
+        .shaper = SH_SOFT, .drive = 20, .ftype = F_LP24, .cutoff = 40, .res = 16, .key = 40,
+        .a = 0, .d = 78, .s = 40, .r = 40, .curve = EC_EXP,
+        .mode = VM_LEGATO, .glide = 30, .bend = 2, .phase = PH_RESET, .velo = 30, .level = 55},
+    {   /* WOBBLE: LFO 1 at 1/8 of the tempo on CUTOFF and DRIVE, from the bottom at each note; WHEEL doubles it */
+        .wave = {W_SAW, W_SAW}, .voices = {3, 3}, .detune = {24, 24}, .bpitch = 0, .beat = 50, .beat_mode = BM_KEY,
+        .width = 50, .blend = 75, .mix = 50, .sub = 50, .sub_wave = SUB_SINE1, .sub_clean = 1, .noise = 0,
+        .shaper = SH_SOFT, .drive = 30, .ftype = F_LP24, .cutoff = 40, .res = 38, .key = 30,
+        .a = 0, .d = 50, .s = 100, .r = 20, .curve = EC_EXP,
+        .mode = VM_MONO, .glide = 0, .bend = 2, .phase = PH_RESET, .velo = 20, .level = 55},
 };
 
-/* a factory patch whole: 0.1's settings above, with the movement (shapes as new, the matrix at 0) unless it has its
- * own */
+/* shape g of a factory patch: stock shape k (YOURS starts as it too), with its timing */
+static shape_t *fac_shape(patch_t *p, uint32_t g, uint32_t k, uint32_t mode, uint32_t trig, uint32_t rate,
+                          uint32_t hold)
+{
+    shape_t *s = &p->g[g];
+    stock_get(k, G_IS_LFO(g), s);
+    s->stock = (uint8_t)k;
+    s->mode = (uint8_t)mode;
+    s->trig = (uint8_t)trig;
+    s->rate = (uint8_t)rate;
+    s->hold = (uint8_t)hold;
+    return s;
+}
+
+/* each factory patch's movement, over the shapes as new and an empty matrix */
+static void factory_move(uint32_t i, patch_t *p)
+{
+    shape_t *s;
+    switch (i) {
+    case PT_JUNGLE:                      /* ENV 1 opens the filter at each note and lets it close in a tenth of
+                                          * a second; a harder note is brighter */
+        fac_shape(p, G_ENV1, STK_PLUCK, TM_MS, TR_NOTE, 45, 0);
+        p->mod[D_CUTOFF][SRC_ENV1] = 50;
+        p->mod[D_CUTOFF][SRC_VEL] = 30;
+        break;
+    case PT_SUB_PRESSURE:                /* leaning on the key opens the band, up to 3 octaves */
+        p->mod[D_CUTOFF][SRC_PRESS] = 55;
+        break;
+    case PT_TECHSTEP:                    /* ENV 1 swells the filter open over two thirds of a second, and holds
+                                          * it while the note does */
+        fac_shape(p, G_ENV1, STK_SWELL, TM_MS, TR_NOTE, 55, 2);
+        p->mod[D_CUTOFF][SRC_ENV1] = 55;
+        break;
+    case PT_808_REESE:                   /* ENV 2 drops the pitch 7 semitones, most of it in the first 50 ms, at
+                                          * each note played apart (LEGATO: a slide keeps it) */
+        fac_shape(p, G_ENV2, STK_CFALL, TM_MS, TR_LEGATO, 36, 0);
+        p->mod[D_PITCH][SRC_ENV2] = 55;
+        break;
+    case PT_WOBBLE:                      /* LFO 1, a sine at 1/8, from its bottom at each note */
+        s = fac_shape(p, G_LFO1, STK_SINE, TM_SYNC, TR_LNOTE, 50, 0);
+        s->div = 5u;                     /* 1/8 */
+        s->amt = 75u;                    /* PHASE: the sine's bottom */
+        p->mod[D_CUTOFF][SRC_LFO1] = 60;
+        p->mod[D_DRIVE][SRC_LFO1] = 45;
+        p->mod[D_LFO1_RATE][SRC_WHEEL] = 50;   /* the WHEEL up: 1/16 */
+        break;
+    default:
+        break;
+    }
+}
+
+/* a factory patch whole: 0.1's settings above, the shapes as new, then its movement */
 static void factory(uint32_t i, patch_t *p)
 {
     uint32_t g;
     *p = FACTORY[i < NPATCH ? i : 0u];
-    for (g = 0; g < G_N; g++)
-        if (!p->g[g].n) shape_defaults(&p->g[g], g);
+    for (g = 0; g < G_N; g++) shape_defaults(&p->g[g], g);
+    factory_move(i < NPATCH ? i : 0u, p);
 }
 
 static int patch_valid(const patch_t *p)
@@ -134,8 +214,8 @@ typedef struct {                         /* 0.1's settings, with its patches in 
     int8_t oct;
     uint8_t chan, bpm;
     int8_t tune;
-    uint8_t saved[NPATCH], rsv[1];
-    uint8_t user[NPATCH][PATCH_V1];
+    uint8_t saved[NPATCH1], rsv[1];
+    uint8_t user[NPATCH1][PATCH_V1];
 } session1_t;
 static session_t ses, disk;              /* as now, and as in the store */
 static patch_t bank[NPATCH];             /* each slot as stored: as saved, or the factory's */
@@ -185,7 +265,7 @@ static int session_migrate(void)
     static session1_t old;               /* (244 bytes: not on the stack) */
     uint32_t i;
     if (plat_store_load(OBJ_SESSION, &old, sizeof old) != (int)sizeof old || old.magic != SES1_MAGIC) return 0;
-    for (i = 0; i < NPATCH; i++) {
+    for (i = 0; i < NPATCH1; i++) {     /* (0.1's six keep their numbers) */
         patch_t p;
         uint32_t k;
         if (old.saved[i] != 1u) continue;
@@ -196,7 +276,7 @@ static int session_migrate(void)
         if (patch_valid(&p)) plat_store_save(OBJ_PATCH0 + i, &p, sizeof p);
     }
     session_defaults();
-    ses.slot = old.slot < NPATCH ? old.slot : 0u;
+    ses.slot = old.slot < NPATCH1 ? old.slot : 0u;
     ses.oct = old.oct;
     ses.chan = old.chan;
     ses.bpm = old.bpm;
@@ -484,10 +564,11 @@ void app_say(const char *a, const char *b)
     }
 }
 
-static void patch_label(uint32_t i, char *b)  /* "01 ORIGIN" */
+static void patch_label(uint32_t i, char *b)  /* "01 ORIGIN": its place in PRESETS, and its name */
 {
-    b[0] = (char)('0' + (i + 1u) / 10u);
-    b[1] = (char)('0' + (i + 1u) % 10u);
+    uint32_t n = place_of(i) + 1u;
+    b[0] = (char)('0' + n / 10u);
+    b[1] = (char)('0' + n % 10u);
     b[2] = ' ';
     b[3] = 0;
     text_cat(b, PATCH_NAME[i]);
@@ -783,10 +864,12 @@ static void page_button(uint32_t b)     /* a group's first page, or its next whi
     }
 }
 
-static void load_patch(int32_t i)
+static void load_patch(int32_t at)     /* the patch at place at in PRESETS (wrapping round) */
 {
     char t[24];
-    i = (i % (int32_t)NPATCH + (int32_t)NPATCH) % (int32_t)NPATCH;
+    int32_t i;
+    at = (at % (int32_t)NPATCH + (int32_t)NPATCH) % (int32_t)NPATCH;
+    i = ORDER[at];
     ses.slot = (uint8_t)i;
     dsp_shape_busy = 1;                  /* (the render keeps its shapes until P is whole) */
     P = *stored((uint32_t)i);
@@ -881,7 +964,7 @@ static void input(void)
     }
     if ((e = plat_enc(EN_SELECT)) != 0) page_to((uint32_t)((int32_t)ui.page + (e > 0 ? 1 : -1) + NPAGE) % NPAGE);
     if ((e = plat_enc(EN_ALGO)) != 0) algo_turn(e);
-    if ((e = plat_enc(EN_PRESET)) != 0) load_patch((int32_t)ses.slot + (e > 0 ? 1 : -1));
+    if ((e = plat_enc(EN_PRESET)) != 0) load_patch((int32_t)place_of(ses.slot) + (e > 0 ? 1 : -1));
     for (k = 0; k < 4u; k++)
         if ((e = plat_enc((int)(EN_K1 + k))) != 0) turn(k, e);
     ui.keys = keys;
@@ -1606,7 +1689,7 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
 int app_expect(const char *what, int *got)
 {
     if (!strcmp(what, "page")) *got = ui.page;
-    else if (!strcmp(what, "patch")) *got = ses.slot;
+    else if (!strcmp(what, "patch")) *got = (int32_t)place_of(ses.slot);   /* its place in PRESETS */
     else if (!strcmp(what, "note")) *got = dv.held;
     else if (!strcmp(what, "dirty")) *got = dirty();
     else if (!strcmp(what, "oct")) *got = ses.oct;

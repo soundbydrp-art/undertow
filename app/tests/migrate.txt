@@ -1,10 +1,21 @@
 # 0.1's store (app/tests/ut01-store.img, saved by 0.1.2-beta: ORIGIN at BEAT 43, SUB PRESSURE at CUTOFF 40, the slot
 # at 3) under this build: the patches moved to their own objects, as they were; then a power-on from the new store
 wait 900
+listen
+wait 100
+said UNDERTOW. PERFORM. 04 SUB PRESSURE
 expect patch 3
 expect cutoff 40
 expect dirty 0
-turn PRESET -3
+# 0.1's SUB PRESSURE as it was saved: no movement (the factory's has PRESS on CUTOFF since 0.2)
+expect moved 0
+# JUNGLE, never saved: the factory's, with its movement (ENV 1 and VEL on CUTOFF)
+turn PRESET -1
+wait 60
+expect patch 2
+said 03 JUNGLE
+expect moved 131072
+turn PRESET -2
 wait 60
 expect patch 0
 expect beat 43
@@ -13,8 +24,15 @@ turn PRESET 1
 wait 60
 expect patch 1
 expect beat 56
+# a patch new in 0.2, in its place
+turn PRESET 3
+wait 60
+said 05 808 REESE
+expect moved 1
+# (picking a patch is kept by SAVE only: the power-on is at 0.1's slot again)
 reboot
 wait 900
 expect patch 3
 expect cutoff 40
 expect dirty 0
+expect moved 0

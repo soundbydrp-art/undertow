@@ -702,7 +702,7 @@ PLAT_RAM_CODE __attribute__((flatten)) static void render_steps(float *l, float 
     int mono = K.mono, xfade = K.xfade;
     float pk = 0.0f;
     for (sbk = 0; sbk < n / SB; sbk++) {
-        float note, f0, fa, fb, bhz, outl[8], outr[8], pinc, subk, m[D_N];
+        float note, f0, fa, fb, fs, bhz, outl[8], outr[8], pinc, subk, m[D_N];
         float ra = K.ra, rb = K.rb, hh = K.half_hz, ga = K.ga, gb = K.gb, subg = K.subg, noiseg = K.noiseg;
         float drive = K.drive, dcomp = K.dcomp, kt = K.kt, skt = K.skt, lmod = 0.0f, wk = -1.0f, gl1, gr1;
         float dk[2] = {-1.0f, -1.0f};
@@ -759,10 +759,15 @@ PLAT_RAM_CODE __attribute__((flatten)) static void render_steps(float *l, float 
             fb = f0 * rb;
             bhz = fb - fa * K.bp;
         }
-        if (dm & (DM(D_PITCH) | DM(D_PITCH_A) | DM(D_PITCH_B))) {   /* +-24 semitones at full depth */
-            fa *= fm_exp2f((m[D_PITCH] + m[D_PITCH_A]) * 2.0f);
-            fb *= fm_exp2f((m[D_PITCH] + m[D_PITCH_B]) * 2.0f);
+        fs = f0;                         /* the sub's: PITCH moves the whole voice, the sub too */
+        if (dm & DM(D_PITCH)) {          /* +-24 semitones at full depth */
+            float pm = fm_exp2f(m[D_PITCH] * 2.0f);
+            fa *= pm;
+            fb *= pm;
+            fs *= pm;
         }
+        if (dm & DM(D_PITCH_A)) fa *= fm_exp2f(m[D_PITCH_A] * 2.0f);
+        if (dm & DM(D_PITCH_B)) fb *= fm_exp2f(m[D_PITCH_B] * 2.0f);
         gl1 = gr1 = dm & DM(D_LEVEL) ? fm_clampf(1.0f + m[D_LEVEL], 0.0f, 2.0f) : 1.0f;
         if (dm & DM(D_PAN)) {            /* equal power, the middle as it was */
             float a = (fm_clampf(m[D_PAN], -1.0f, 1.0f) + 1.0f) * (FM_PI * 0.25f);
@@ -772,8 +777,8 @@ PLAT_RAM_CODE __attribute__((flatten)) static void render_steps(float *l, float 
         osc_step(0, fa, ga, dk[0], wk);
         osc_step(1, fb, gb, dk[1], wk);
         filter_step(note, K.ftype, K.lc, K.key, kt, skt, lmod);
-        sub_inc = (uint32_t)(int32_t)(fm_minf(f0 * K.sub_div, 20000.0f) / FS2 * 4294967296.0f);
-        sl0 = K.sub_tri ? level_for(f0 * K.sub_div) : 0u;
+        sub_inc = (uint32_t)(int32_t)(fm_minf(fs * K.sub_div, 20000.0f) / FS2 * 4294967296.0f);
+        sl0 = K.sub_tri ? level_for(fs * K.sub_div) : 0u;
         st = tab[K.sub_tri ? W_TRI : W_SINE][sl0];
         subk = subg * 0.5f * tsc[K.sub_tri ? W_TRI : W_SINE][sl0];
         ssh = 32u - TBITS[sl0];

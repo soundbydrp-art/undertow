@@ -220,10 +220,10 @@ expect peak_db_max -2
 expect peak_db_min -8
 key 0 up
 wait 300
-# SWARM, every unison voice and the most noise: the limiter keeps it under full scale
-turn PRESET 5
+# SWARM (the last of PRESETS), every unison voice and the most noise: the limiter keeps it under full scale
+turn PRESET 7
 wait 30
-expect patch 5
+expect patch 7
 expect voices_a 8
 peakreset
 wav swarm.wav
@@ -237,7 +237,7 @@ shot swarm.png
 # a screen reader that starts listening hears where it is
 listen
 wait 100
-said UNDERTOW. VOICE. 06 SWARM
+said UNDERTOW. VOICE. 08 SWARM
 tap PLAY
 wait 30
 said PLAY BASSLINE
@@ -376,3 +376,42 @@ release SEL
 wait 30
 expect page 15
 expect mdest 3
+# PRESETS, clean to filthy (the edits above go): each patch's place and name, and what its movement moves (moved: a
+# bit for each destination with a route: PITCH 0, DRIVE 14, CUTOFF 17, LFO 1 RATE 22)
+turn PRESET 1
+wait 30
+expect patch 0
+said 01 ORIGIN
+expect moved 0
+turn PRESET 1
+wait 30
+said 02 WAREHOUSE
+expect moved 0
+turn PRESET 1
+wait 30
+said 03 JUNGLE
+expect moved 131072
+turn PRESET 1
+wait 30
+said 04 SUB PRESSURE
+expect moved 131072
+turn PRESET 1
+wait 30
+said 05 808 REESE
+expect moved 1
+turn PRESET 1
+wait 30
+said 06 TECHSTEP
+expect moved 131072
+turn PRESET 1
+wait 30
+said 07 WOBBLE
+expect moved 4341760
+turn PRESET 1
+wait 30
+expect patch 7
+said 08 SWARM
+expect moved 0
+turn PRESET -2
+wait 30
+said 06 TECHSTEP

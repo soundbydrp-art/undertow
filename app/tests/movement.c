@@ -199,6 +199,21 @@ int main(void)
     t = out_hz(200);
     check(near(t, 110.0 * pow(2.0, 0.5), 1.0), "ENV 1 -> PITCH 50: up 6 semitones", t, 110.0 * pow(2.0, 0.5));
     P.mod[D_PITCH][SRC_ENV1] = 0;
+    P.cutoff = 0;                        /* the oscillators shut out at 20 Hz: the CLEAN sub alone, an octave down */
+    P.sub = 100;
+    P.sub_wave = SUB_SINE1;
+    P.sub_clean = 1;
+    for (i = 0; i < 20; i++) block();
+    t = out_hz(200);
+    check(near(t, 55.0, 0.5), "the sub alone: 55 Hz", t, 55.0);
+    P.mod[D_PITCH][SRC_ENV1] = 50;
+    for (i = 0; i < 20; i++) block();
+    t = out_hz(200);
+    check(near(t, 55.0 * pow(2.0, 0.5), 0.6), "ENV 1 -> PITCH 50: the sub up 6 semitones too", t,
+          55.0 * pow(2.0, 0.5));
+    P.mod[D_PITCH][SRC_ENV1] = 0;
+    P.cutoff = 100;
+    P.sub = 0;
     P.mod[D_WARP][SRC_ENV1] = 100;       /* WARP: a later build's */
     for (i = 0; i < 20; i++) block();
     t = out_hz(200);
