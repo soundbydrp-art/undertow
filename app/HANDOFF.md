@@ -1,7 +1,7 @@
 # UNDERTOW — handoff
 
-Paste this into a new session to resume. Last updated 2026-12-06 (0.1-beta released: phase 1, the voice; the web
-installer is live; not yet installed or measured on an FM-1).
+Paste this into a new session to resume. Last updated 2026-12-11 (0.1-beta released and running on Andy's FM-1:
+phase 1, the voice, is done; next: CPU headroom, then phase 2).
 
 ## What it is
 Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
@@ -116,12 +116,22 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
   Phase 2's patches will be bigger than PLAT_STORE_MAX (3840 B) with shapes and the matrix: move them to the flash
   data windows then (the design doc: 64 patches, ~90 KB), migrating "UT01" sessions.
 
+## On the FM-1 (2026-12-11)
+- Andy installed 0.1-beta over the stock firmware it shipped with (Windows, from the web installer). The first try
+  stopped at "the update loader did not appear" (the FM-1 sat in update mode at 0 %); unplugging, closing other MIDI
+  users, replugging and pressing Install again resumed it and it finished. Worth knowing for the manual.
+- It plays, with no dropouts. SETUP's CPU: ORIGIN 28 %, SWARM 54 % (16 voices, drive, LP12, noise, sub). Roughly 2 %
+  per extra unison voice on a base of ~24 %: well over the 15-20 % estimated for SWARM, so the voice needs to get
+  cheaper before phase 3's warps, shapers and effects (the design doc's whole budget was 37 %).
+- Headroom ideas, to measure one at a time on the FM-1 (SETUP's VOICE figure is the voice alone): the oscillator,
+  filter and decimator loops in RAM (PLAT_RAM_CODE) rather than XIP flash; the unison sum kept in registers (samples
+  outer, or 4 voices at a time) instead of bus_l/bus_r loads and stores per voice; one filter, not two, when the
+  voice is mono (WIDTH 0, no stereo unison: ORIGIN); a cheaper tanh in the ladder; osc B on the second core.
+
 ## Not done yet (next steps, in order)
-1. On the FM-1: Andy installs 0.1-beta from soundbydrp-art.github.io/undertow/install/ (Chrome or Edge, USB), plays
-   it, reads SETUP's CPU and VOICE figures with SWARM (16 voices) and with ORIGIN; listen for dropouts; check the
-   screen (colours, noise). If it runs hot: move dsp_render's hot loops to RAM
+1. CPU headroom (above), measured on Andy's FM-1. If it runs hot: move dsp_render's hot loops to RAM
    (PLAT_RAM_CODE, always_inline helpers), run the filter mono when WIDTH is 0, or give osc B to the second core.
-2. Andy's ears on the tour and the emulator; then phase 2 (MOVEMENT): the SHAPE editor (points, curves, stock
+2. Phase 2 (MOVEMENT): the SHAPE editor (points, curves, stock
    shapes, the black-key tools), TIMING pages, the MOD pages on the black keys with their lights, VEL/PRESS/WHEEL/KEY.
 3. Phase 3 (FILTH), 4 (SAMPLES AND PRINT), 5 (RELEASE), as the design doc's build plan says.
 4. `id_prefix` "FM-1_74" is not yet checked against The Firmware Hub's list.
