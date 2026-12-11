@@ -129,10 +129,9 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
   voice is mono (WIDTH 0, no stereo unison: ORIGIN); a cheaper tanh in the ladder; osc B on the second core.
 
 ## Not done yet (next steps, in order)
-1. CPU headroom (above), measured on Andy's FM-1. If it runs hot: move dsp_render's hot loops to RAM
-   (PLAT_RAM_CODE, always_inline helpers), run the filter mono when WIDTH is 0, or give osc B to the second core.
-2. Phase 2 (MOVEMENT): the SHAPE editor (points, curves, stock
-   shapes, the black-key tools), TIMING pages, the MOD pages on the black keys with their lights, VEL/PRESS/WHEEL/KEY.
+1. CPU headroom (the ideas above), each change measured on Andy's FM-1 with SWARM and ORIGIN.
+2. Phase 2 (MOVEMENT): the SHAPE editor (points, curves, stock shapes, the black-key tools), TIMING pages, the MOD
+   pages on the black keys with their lights, VEL/PRESS/WHEEL/KEY.
 3. Phase 3 (FILTH), 4 (SAMPLES AND PRINT), 5 (RELEASE), as the design doc's build plan says.
 4. `id_prefix` "FM-1_74" is not yet checked against The Firmware Hub's list.
 
