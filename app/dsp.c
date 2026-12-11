@@ -278,20 +278,21 @@ static float f_lc = 9.0f;                /* the cutoff, log2 Hz, smoothed */
 static float cG, cG2, cG3, cG4, cg1i, cinv, ck, cmk;   /* the ladder's step: G, its powers, 1/(1+g), 1/(1+kG^4), k */
 static float sa1, sa2, sa3, sk;          /* the SVF's */
 
-/* tanh's shape, cheaply: x (27 + x^2) / (27 + 9 x^2), level at +-3 (within 2 % of tanh, and smooth) */
-static inline __attribute__((always_inline)) float sat(float x)
+/* tanh, cheaply: its [5/4] Pade approximant, level from +-3.46 (within 0.1 % of tanh everywhere, -60 dB: no exp,
+ * one divide). The ladder's input stage and SOFT */
+static inline __attribute__((always_inline)) float tanh_r(float x)
 {
     float z;
-    x = x > 3.0f ? 3.0f : x < -3.0f ? -3.0f : x;
+    x = x > 3.46f ? 3.46f : x < -3.46f ? -3.46f : x;
     z = x * x;
-    return x * (27.0f + z) / (27.0f + 9.0f * z);
+    return x * (945.0f + z * (105.0f + z)) / (945.0f + z * (420.0f + 15.0f * z));
 }
 
 /* LP24: Zavalishin's four-pole TPT ladder, the feedback solved for each sample, its input stage saturating */
 static inline __attribute__((always_inline)) float ladder(lad_t *f, float x)
 {
     float S = (cG3 * f->s[0] + cG2 * f->s[1] + cG * f->s[2] + f->s[3]) * cg1i;
-    float y4 = (cG4 * x + S) * cinv, u = sat(x - ck * y4), v, y;
+    float y4 = (cG4 * x + S) * cinv, u = tanh_r(x - ck * y4), v, y;
     uint32_t i;
     for (i = 0; i < 4u; i++) {
         v = (u - f->s[i]) * cG;
@@ -468,31 +469,31 @@ static int32_t ibl[16], ibr[16];
 static void osc_run(osc_t *q, int mono)
 {
     const int16_t *t = q->t;
-    uint32_t sh = q->sh, fs = 32u - sh, v, j;
+    uint32_t sh = q->sh, fs = 32u - sh, v;
     for (v = 0; v < q->n; v++) {
         uint32_t ph = q->ph[v], inc = q->inc[v];
-        int32_t gl = q->ql[v], gr = q->qr[v];
+        int32_t gl = q->ql[v], gr = q->qr[v], *bl = ibl, *br = ibr;
         if (mono)
-            for (j = 0; j < 16u; j++) {
-                uint32_t i;
+            do {
+                const int16_t *p;
                 int32_t a, s;
                 ph += inc;
-                i = ph >> sh;
-                a = t[i];
-                s = a + (((t[i + 1u] - a) * (int32_t)((ph << fs) >> 17)) >> 15);
-                ibl[j] += (s * gl) >> 8;
-            }
+                p = t + (ph >> sh);
+                a = p[0];
+                s = a + (((p[1] - a) * (int32_t)((ph << fs) >> 17)) >> 15);
+                *bl++ += (s * gl) >> 8;
+            } while (bl != ibl + 16);
         else
-            for (j = 0; j < 16u; j++) {
-                uint32_t i;
+            do {
+                const int16_t *p;
                 int32_t a, s;
                 ph += inc;
-                i = ph >> sh;
-                a = t[i];
-                s = a + (((t[i + 1u] - a) * (int32_t)((ph << fs) >> 17)) >> 15);
-                ibl[j] += (s * gl) >> 8;
-                ibr[j] += (s * gr) >> 8;
-            }
+                p = t + (ph >> sh);
+                a = p[0];
+                s = a + (((p[1] - a) * (int32_t)((ph << fs) >> 17)) >> 15);
+                *bl++ += (s * gl) >> 8;
+                *br++ += (s * gr) >> 8;
+            } while (bl != ibl + 16);
         q->ph[v] = ph;
     }
 }
@@ -575,11 +576,11 @@ PLAT_RAM_CODE __attribute__((flatten)) static void render_steps(float *l, float 
                 bus_l[j] += s;
                 bus_r[j] += s;
             }
-        if (K.drive > 0.0f) {                            /* SOFT: tanh, its level kept where 0.5 was */
+        if (K.drive > 0.0f) {                            /* SOFT: tanh, 0.5 kept at 0.5 */
             float d = K.drive, c = K.dcomp;
-            for (j = 0; j < 16u; j++) bus_l[j] = fm_tanhf(bus_l[j] * d) * c;
+            for (j = 0; j < 16u; j++) bus_l[j] = tanh_r(bus_l[j] * d) * c;
             if (!mono)
-                for (j = 0; j < 16u; j++) bus_r[j] = fm_tanhf(bus_r[j] * d) * c;
+                for (j = 0; j < 16u; j++) bus_r[j] = tanh_r(bus_r[j] * d) * c;
         }
         if (K.ftype == F_LP24) {
             if (mono)
@@ -676,7 +677,7 @@ void dsp_render(float *l, float *r, uint32_t n)
     K.subg = (float)P.sub / 100.0f;
     K.noiseg = (float)P.noise / 100.0f * 0.35f;
     K.drive = P.drive ? 1.0f + 19.0f * dx * dx : 0.0f;
-    K.dcomp = K.drive > 0.0f ? 0.5f / fm_tanhf(K.drive * 0.5f) : 0.0f;
+    K.dcomp = K.drive > 0.0f ? 0.5f / tanh_r(K.drive * 0.5f) : 0.0f;
     K.outg = OUT_G * 2.0f * ((float)P.level / 100.0f) * ((float)P.level / 100.0f);
     K.bp = fm_exp2f((float)P.bpitch / 12.0f);            /* B PITCH and the beat as ratios */
     K.lc = fm_log2f(dsp_cutoff_law(P.cutoff));
