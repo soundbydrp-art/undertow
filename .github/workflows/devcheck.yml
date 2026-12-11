@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# A device build only for looking at the code the FM-1 runs (no release; its package is a dev build): the shared
+# builder builds the firmware, then app/tools/devcheck.py prints the voice's functions from the disassembly (their
+# size, loops and calls) and the compiler's soft-float helpers linked. Actions > Device code check > Run workflow.
+name: Device code check
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: undertow-devcheck
+  cancel-in-progress: true
+
+jobs:
+  build:
+    uses: zvenson/fm1-build/.github/workflows/build.yml@v1
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    with:
+      sdk: true
+      build: |
+        set -euo pipefail
+        git submodule update --init --recursive
+        sudo apt-get install -y -qq libfribidi0          # (the fonts: Pillow's raqm, as release.yml)
+        ./build.sh
+        python3 app/tools/devcheck.py app/build/undertow.dis dsp_ osc_step filter_step decimate ladder svf_tick lookup \
+          render_ app_render soft_limit --list dsp_render
+      packages: app/build/undertow.fwsc
