@@ -161,7 +161,7 @@ static uint8_t key_down[128], sus_on;
 static int gate;                         /* a note is held (or sustained) */
 static float note_cur = 48.0f, note_tgt = 48.0f, bend_st, tune_ct;
 static int have_note, glide_on;
-static float vel_g = 1.0f, env;
+static float vel_g = 1.0f, vel_t = 1.0f, env;   /* VELOCITY's level, gliding to its target; the AMP envelope */
 static uint32_t stage = ST_IDLE;
 static uint32_t sub_ph, sub_inc, rnd_s = 0x1234567u;
 static float ph0, beat_ph;
@@ -209,7 +209,10 @@ void dsp_note_on(int32_t note, int32_t vel)
     nst = j;
     if (nst >= 16u) { for (i = 1; i < 16u; i++) stk[i - 1u] = stk[i]; nst = 15u; }
     stk[nst++] = note;
-    if (!legato || P.mode == VM_MONO) vel_g = 1.0f - (float)P.velo / 100.0f * (1.0f - (float)vel / 127.0f);
+    if (!legato || P.mode == VM_MONO) {   /* a new velocity glides while the voice sounds (a jump in level clicks) */
+        vel_t = 1.0f - (float)P.velo / 100.0f * (1.0f - (float)vel / 127.0f);
+        if (stage == ST_IDLE) vel_g = vel_t;
+    }
     start_note(note, legato);
 }
 
@@ -505,7 +508,10 @@ static void osc_run(osc_t *q, int mono)
     }
 }
 
-#define KQ (1.0f / (128.0f * TAB_ONE))  /* the integer bus to the voice's scale */
+#define KQ (1.0f / (128.0f * TAB_ONE))
+#ifndef VEL_K
+#define VEL_K 0.0075306f                /* VELOCITY's glide: 1 - e^(-1 / (3 ms x 44.1 kHz)) */
+#endif  /* the integer bus to the voice's scale */
 static float bus_l[16], bus_r[16];
 static int was_mono = 1, last_stereo;
 
@@ -634,6 +640,7 @@ PLAT_RAM_CODE __attribute__((flatten)) static void render_steps(float *l, float 
                 break;
             default: env = 0.0f;
             }
+            vel_g += (vel_t - vel_g) * VEL_K;
             a = env * vel_g;
             sl = outl[j] * a;
             sr = mono ? sl : outr[j] * a;
