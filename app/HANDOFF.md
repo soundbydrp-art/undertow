@@ -165,7 +165,12 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
   (app_render's soft_limit loop) and the amp loop (~2 % together) could go in RAM too.
 
 ## Not done yet (next steps, in order)
-1. 0.1.2-beta (the velocity glide) for Andy to publish and try; his UNISON line; then phase 2.
+1. 0.1.2-beta (the velocity glide) for Andy to publish and try; his UNISON line; then phase 2. At 17:32 on 11 Dec it
+   was not yet published (no release, no tag): the install page still offered 0.1.1-beta.
+   On Andy's Windows PC an install twice stuck at 0 % (6 and 11 Dec): the FM-1 reboots into the update loader but the
+   browser does not see the loader's port within the installer's 30 s ("noloader"). Unplug, replug, reload the page,
+   press Install: it finds the FM-1 in update mode and resumes (the loader waits until it is finished). If that ever
+   fails, ask for a photo of the log box under the bar.
 2. Phase 2 (MOVEMENT): the SHAPE editor (points, curves, stock shapes, the black-key tools), TIMING pages, the MOD
    pages on the black keys with their lights, VEL/PRESS/WHEEL/KEY.
 3. Phase 3 (FILTH), 4 (SAMPLES AND PRINT), 5 (RELEASE), as the design doc's build plan says.
