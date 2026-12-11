@@ -52,6 +52,15 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
   docs/manual/index.html` (make_docs writes preview pages without the Install link; keep the release's until
   site.yml remakes them) and push. Pages serves main /docs. (The emulator's `reader/words.js` 404 is base's optional
   fm1-reader import, caught by the page: it was there in 0.1 too.)
+- Andy's 0.1.1-beta readings (SETUP's CPU, 11 Dec): ORIGIN 13 % (0.1: 28 %); his own SWARM (8+8 voices, lots of
+  detune) 36 % (factory SWARM on 0.1: 54 %); with one oscillator's unison dropped "like 16 %". Not linear: 2 voices
+  13 %, 9 about 16 %, 16 at 36 %; asked him for SETUP's UNISON line (the CPU guard sheds a voice for any block over
+  90 % of its time, wall clock, and gives them back only on a patch change: one shed could explain it). Unresolved.
+- Clicks at note changes (Andy, on ORIGIN): MONO set each new note's VELOCITY level at once, mid-waveform; the touch
+  keys' velocities differ press to press, so +21 dB above 3 kHz at changes. Since 0.1.2: vel_g glides to vel_t over
+  3 ms (VEL_K) unless the voice is idle. app/tests/clicks.c (run by tests/run_tests.sh) holds it under +3 dB. Left as
+  voicing: ORIGIN's 0.8 ms ATTACK edge from silence and its snap back up when a note comes in the 10 ms RELEASE (each
+  ~+10 dB; ATTACK 15 halves them, 20 removes them): Andy to try ATTACK on his FM-1 and say whether ORIGIN should change.
 - 0.1.1-beta, released 2026-12-11 (pre-release, the CPU work): Andy published it on the website (02:49 UTC); run
   48700895013 built, tested, attested and published it, then started site.yml itself (run 48701151473: the chain
   works). undertow-0.1.1-beta.fwsc 616,816 B, identity FM-1_74000101, sha256 d01e420e...bacab (matches SHA256SUMS
@@ -156,7 +165,7 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
   (app_render's soft_limit loop) and the amp loop (~2 % together) could go in RAM too.
 
 ## Not done yet (next steps, in order)
-1. Andy's readings from 0.1.1-beta (SETUP: CPU and VOICE, ORIGIN and SWARM); if they are good, phase 2.
+1. 0.1.2-beta (the velocity glide) for Andy to publish and try; his UNISON line; then phase 2.
 2. Phase 2 (MOVEMENT): the SHAPE editor (points, curves, stock shapes, the black-key tools), TIMING pages, the MOD
    pages on the black keys with their lights, VEL/PRESS/WHEEL/KEY.
 3. Phase 3 (FILTH), 4 (SAMPLES AND PRINT), 5 (RELEASE), as the design doc's build plan says.
