@@ -77,7 +77,8 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
   exact (C2, beat 40: 0.2616 Hz; FIXED 50: 1.500 Hz). B PITCH ±24 st on B.
 - Sub: sine or triangle, 1 or 2 octaves down, CLEAN (past the shaper and filter: added after the decimator, at
   44.1 kHz, on the amp) or THRU (into the shaper and filter with A and B). Noise: white, ×0.35.
-- SOFT shaper: tanh(drive·x)·(0.5/tanh(drive/2)), drive = 1 + 19·(d/100)², off at 0.
+- SOFT shaper: tanh(drive·x)·(0.5/tanh(drive/2)), drive = 1 + 19·(d/100)², off at 0. Its tanh (and the ladder's) is
+  tanh_r: the [5/4] Padé approximant clamped at ±3.46, within 0.1 % (-60 dB) of tanh, no exp, one divide.
 - LP24: Zavalishin TPT ladder, feedback solved per sample, tanh on the input stage, k = 4·res^1.3, output ×(1+k/2).
   LP12/BP/HP: Simper SVF, Q 0.5–20. Cutoff 20·1000^(c/100) Hz, smoothed in log, KEY tracking around C2 (36).
   States zeroed when the type changes.
@@ -90,8 +91,23 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
   its sub dominates). Output: soft_limit(x·1.2) (KEYS': linear to 0.7, then a tanh shoulder).
 - CPU guard: APP_OVERLOAD → dsp_shed() (one unison voice fewer per oscillator, down to 2); dsp_unshed() on a patch
   load. SETUP shows CPU (plat_cpu_pct), the voice's own share (avg/peak), dropouts (xruns), the unison cap.
-- Host: 16 voices + drive + LP24 render 10 s of audio in 0.17 s. Estimated ~15–20 % of one 360 MHz core on the
-  FM-1 (the design doc's budget was 37 % for everything): measure it.
+- How it is kept cheap (0.1.1): the oscillators in integer maths (int16 tables, a 15-bit fraction, Q15 gains with
+  the table's scale and A-B in them, summed into int32 buses ibl/ibr, then one float conversion a sample; the FM-1's
+  float operations each wait on the last, its integer ones hardly do: 0.1's float loop was ~76 cycles a voice-sample).
+  The unison layout (each voice's detune ratio and pan: exp2, cos, sin) is worked out only when VOICES, DETUNE, WIDTH,
+  BLEND or the CPU guard's cap change (osc_layout, keyed on them); per step only the increments and gains. WIDTH 0 is
+  mono: one channel through the shaper, filter and half-band, copied (going back to mono, one block runs in stereo
+  with the right fading into the left; going to stereo, the right's states are copied from the left). The filter's
+  laws (pow) once a block, its smoothing and coefficients per step. The half-band sums in two accumulators. A block's
+  steps and samples (render_steps) run from RAM (PLAT_RAM_CODE, flatten: everything it calls inlined, which the build
+  checks; 6.5 KB of the 32 KB): dsp_render works out the block's settings (K) in XIP and calls it via PLAT_FAR.
+  Against 0.1 on the host: the same sound (-57…-87 dB difference across the test scenes; extremes, RES 100 and the
+  alias sweep unchanged), 33-40 % less time even there. On the device: the oscillator loop 17.5 instructions a
+  sample mono, 20.5 stereo (unrolled two samples a turn), SOFT 29 a sample (86 with fm_tanhf).
+- The device's code, without a release: Actions > Device code check (devcheck.yml; app/tools/devcheck.py prints each
+  voice function's size, loops and calls and the compiler's helpers linked). Dispatch it with
+  `gh api -X POST repos/soundbydrp-art/undertow/actions/workflows/devcheck.yml/dispatches -f ref=main` (`gh workflow
+  run` needs GraphQL, which this environment refuses); read the job's log with `gh api .../actions/jobs/ID/logs`.
 
 ## The app as built (app.c)
 - Pages: PERFORM, FILTER (HOME); OSC A, OSC B, TUNE, MIX (EDIT); AMP (ENV); VOICE, SETUP (GLO). SELECT steps through
@@ -123,17 +139,22 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
 - It plays, with no dropouts. SETUP's CPU: ORIGIN 28 %, SWARM 54 % (16 voices, drive, LP12, noise, sub). Roughly 2 %
   per extra unison voice on a base of ~24 %: well over the 15-20 % estimated for SWARM, so the voice needs to get
   cheaper before phase 3's warps, shapers and effects (the design doc's whole budget was 37 %).
-- Headroom ideas, to measure one at a time on the FM-1 (SETUP's VOICE figure is the voice alone): the oscillator,
-  filter and decimator loops in RAM (PLAT_RAM_CODE) rather than XIP flash; the unison sum kept in registers (samples
-  outer, or 4 voices at a time) instead of bus_l/bus_r loads and stores per voice; one filter, not two, when the
-  voice is mono (WIDTH 0, no stereo unison: ORIGIN); a cheaper tanh in the ladder; osc B on the second core.
+- 0.1.1-beta (CPU): everything in "How it is kept cheap" above, built and checked on the host and in the device build;
+  Andy to install it and read SETUP's CPU and VOICE with ORIGIN and SWARM. Expected roughly ORIGIN ~20 %, SWARM
+  ~30 %, if the estimates from the device's instruction counts hold.
+- Further headroom if needed: osc B (or half the unison) on the second core (base/docs/SECOND-CORE.md: `cpu2 = true`
+  in fm1.toml, one job a block, LOOM-8 does it); that needs the block's oscillators computed for all 16 steps first
+  (per-step increments/gains, then 256 samples per oscillator), then the filter over the block. The output stage
+  (app_render's soft_limit loop) and the amp loop (~2 % together) could go in RAM too.
 
 ## Not done yet (next steps, in order)
-1. CPU headroom (the ideas above), each change measured on Andy's FM-1 with SWARM and ORIGIN.
+1. Andy's readings from 0.1.1-beta (SETUP: CPU and VOICE, ORIGIN and SWARM); if they are good, phase 2.
 2. Phase 2 (MOVEMENT): the SHAPE editor (points, curves, stock shapes, the black-key tools), TIMING pages, the MOD
    pages on the black keys with their lights, VEL/PRESS/WHEEL/KEY.
 3. Phase 3 (FILTH), 4 (SAMPLES AND PRINT), 5 (RELEASE), as the design doc's build plan says.
 4. `id_prefix` "FM-1_74" is not yet checked against The Firmware Hub's list.
+5. Polish: changing the filter type while a note sounds jumps (the states reset, as in 0.1): a few ms' crossfade
+   from the old filter to the new would smooth it.
 
 ## Andy's preferences that apply
 Check work before handing over (one iteration); keep this file and the design doc's Handoff current after each chunk
