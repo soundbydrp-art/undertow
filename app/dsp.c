@@ -147,10 +147,11 @@ float dsp_res_q(uint32_t res) { return 0.5f * fm_exp2f((float)res / 100.0f * 5.3
 /* ------------------------------------------------------------------------------------------- the voice --- */
 typedef struct {
     uint32_t ph[DSP_NUNI], inc[DSP_NUNI];
-    float gl[DSP_NUNI], gr[DSP_NUNI];
-    uint32_t n, sh;
+    float ratio[DSP_NUNI], gl[DSP_NUNI], gr[DSP_NUNI];   /* the layout: each voice's detune and stereo place */
+    int32_t ql[DSP_NUNI], qr[DSP_NUNI];  /* the step's gains, Q15: the place, A-B and the table's scale in them */
+    uint32_t n, sh, key;                 /* voices; the table's shift; the layout's knobs as last worked out */
+    float rmax;                          /* the highest detune ratio (the table level follows it) */
     const int16_t *t;
-    float tk;                            /* the table's points to the wave's scale */
 } osc_t;
 static osc_t osc[2];
 
@@ -259,7 +260,7 @@ void dsp_all_off(void)
 void dsp_bend(float amount) { bend_st = fm_clampf(amount, -1.0f, 1.0f); }
 void dsp_tune(float cents) { tune_ct = cents; }
 void dsp_shed(void) { if (uni_cap > 2u) uni_cap--; }
-void dsp_unshed(void) { uni_cap = DSP_NUNI; }
+void dsp_unshed(void) { uni_cap = DSP_NUNI; }   /* (the layouts see the cap in their key: worked out again) */
 
 void dsp_panic(void)
 {
@@ -273,15 +274,24 @@ typedef struct { float s[4]; } lad_t;
 typedef struct { float ic1, ic2; } svf_t;
 static lad_t lad[2];
 static svf_t svf[2];
-static float f_lc = 9.0f, f_res;         /* the cutoff (log2 Hz) and RES (0..1), smoothed */
+static float f_lc = 9.0f;                /* the cutoff, log2 Hz, smoothed */
 static float cG, cG2, cG3, cG4, cg1i, cinv, ck, cmk;   /* the ladder's step: G, its powers, 1/(1+g), 1/(1+kG^4), k */
 static float sa1, sa2, sa3, sk;          /* the SVF's */
+
+/* tanh's shape, cheaply: x (27 + x^2) / (27 + 9 x^2), level at +-3 (within 2 % of tanh, and smooth) */
+static inline __attribute__((always_inline)) float sat(float x)
+{
+    float z;
+    x = x > 3.0f ? 3.0f : x < -3.0f ? -3.0f : x;
+    z = x * x;
+    return x * (27.0f + z) / (27.0f + 9.0f * z);
+}
 
 /* LP24: Zavalishin's four-pole TPT ladder, the feedback solved for each sample, its input stage saturating */
 static inline __attribute__((always_inline)) float ladder(lad_t *f, float x)
 {
     float S = (cG3 * f->s[0] + cG2 * f->s[1] + cG * f->s[2] + f->s[3]) * cg1i;
-    float y4 = (cG4 * x + S) * cinv, u = fm_tanhf(x - ck * y4), v, y;
+    float y4 = (cG4 * x + S) * cinv, u = sat(x - ck * y4), v, y;
     uint32_t i;
     for (i = 0; i < 4u; i++) {
         v = (u - f->s[i]) * cG;
@@ -305,18 +315,21 @@ static inline __attribute__((always_inline)) float svf_tick(svf_t *f, float x, u
 
 #define KEY_REF 36.0f                    /* the note KEY tracking turns on: at C2 the cutoff is as set */
 
-static void filter_step(float note, uint32_t type)
+static float f_k, f_sk = 2.0f;           /* the ladder's feedback and the SVF's 1/Q, smoothed */
+
+/* lc: log2 of CUTOFF's frequency; kt, skt: RES as the ladder's feedback and the SVF's 1/Q (worked out once a block) */
+static void filter_step(float note, uint32_t type, float lc, float key, float kt, float skt)
 {
-    float key = (float)P.key / 100.0f, lc, hz, g;
-    lc = fm_log2f(dsp_cutoff_law(P.cutoff)) + key * (note - KEY_REF) / 12.0f;
-    lc = fm_clampf(lc, 4.3219f, 15.2f);           /* 20 Hz .. 37.6 kHz (under the doubled rate's Nyquist) */
+    float hz, g;
+    lc = fm_clampf(lc + key * (note - KEY_REF) / 12.0f, 4.3219f, 15.2f);   /* 20 Hz .. 37.6 kHz (under 2x Nyquist) */
     f_lc += (lc - f_lc) * 0.12f;
-    f_res += ((float)P.res / 100.0f - f_res) * 0.12f;
     hz = fm_exp2f(f_lc);
     dv.cutoff = hz;
     g = fm_tanf(FM_PI * fm_minf(hz, 0.45f * FS2) / FS2);
+    f_k += (kt - f_k) * 0.12f;           /* (both kept moving: a change of filter finds its RES where it should be) */
+    f_sk += (skt - f_sk) * 0.12f;
     if (type == F_LP24) {
-        float k = 4.0f * fm_powf(f_res + 1e-9f, 1.3f);
+        float k = f_k;
         cG = g / (1.0f + g);
         cG2 = cG * cG;
         cG3 = cG2 * cG;
@@ -326,8 +339,7 @@ static void filter_step(float note, uint32_t type)
         cinv = 1.0f / (1.0f + k * cG4);
         cmk = 1.0f + 0.5f * k;           /* the bass the resonance takes, partly given back */
     } else {
-        float q = 0.5f * fm_exp2f(f_res * 5.321928f);
-        sk = 1.0f / q;
+        sk = f_sk;
         sa1 = 1.0f / (1.0f + g * (g + sk));
         sa2 = g * sa1;
         sa3 = g * sa2;
@@ -367,9 +379,12 @@ static void decimate(float *x, float *out)   /* x: the history then 16 new sampl
     uint32_t m, q;
     for (m = 0; m < 8u; m++) {
         const float *c = x + 28u + 2u * m;   /* the centre tap of output m */
-        float y = 0.5000034f * c[0];
-        for (q = 0; q < 14u; q++) y += HB_C[q] * (c[-(int32_t)(2u * q + 1u)] + c[2u * q + 1u]);
-        out[m] = y;
+        float y0 = 0.5000034f * c[0], y1 = 0.0f;
+        for (q = 0; q < 14u; q += 2u) {      /* (two sums: each add waits on its own, not on every other) */
+            y0 += HB_C[q] * (c[-(int32_t)(2u * q + 1u)] + c[2u * q + 1u]);
+            y1 += HB_C[q + 1u] * (c[-(int32_t)(2u * q + 3u)] + c[2u * q + 3u]);
+        }
+        out[m] = y0 + y1;
     }
     for (m = 0; m < HB_N - 1u; m++) x[m] = x[m + 16u];
 }
@@ -390,113 +405,160 @@ float dsp_uni_pos(uint32_t v, uint32_t n)
 /* a unison voice's level against the loudest, by BLEND: the outer voices quieter as BLEND comes down */
 float dsp_uni_gain(float p, uint32_t blend) { return 1.0f - (1.0f - (float)blend / 100.0f) * 0.9f * fm_fabsf(p); }
 
-static void osc_step(uint32_t o, float hz)
+/* the unison's layout: each voice's detune ratio and its place in the stereo, worked out again only when VOICES,
+ * DETUNE, WIDTH, BLEND or the CPU guard's cap change (exp2, cos and sin for each voice: too dear for every step) */
+static void osc_layout(uint32_t o)
 {
     osc_t *q = &osc[o];
-    uint32_t n = P.voices[o], v, L;
-    float spread = dsp_detune_cents(P.detune[o]), width = (float)P.width / 100.0f;
-    float sum = 0.0f, norm;
+    uint32_t n = P.voices[o], v, key;
+    float spread, width, sum = 0.0f, norm, rmax = 1.0f;
     if (n < 1u) n = 1u;
     if (n > DSP_NUNI) n = DSP_NUNI;
     if (n > uni_cap) n = uni_cap;
+    key = n | (uint32_t)P.detune[o] << 4 | (uint32_t)P.width << 12 | (uint32_t)P.blend << 20;
+    if (key == q->key) return;
+    q->key = key;
     for (v = q->n; v < n; v++) q->ph[v] = q->ph[0] + v * 0x9E3779B9u;   /* new voices join spread out */
     q->n = n;
+    spread = dsp_detune_cents(P.detune[o]);
+    width = (float)P.width / 100.0f;
     for (v = 0; v < n; v++) {
-        float p = dsp_uni_pos(v, n), r, a, g;
-        r = fm_exp2f(spread * p / 1200.0f);
-        q->inc[v] = (uint32_t)(hz * r / FS2 * 4294967296.0f);
-        a = (fm_clampf(p * width, -1.0f, 1.0f) + 1.0f) * (FM_PI * 0.25f);
-        g = dsp_uni_gain(p, P.blend);
+        float p = dsp_uni_pos(v, n), g = dsp_uni_gain(p, P.blend);
+        float a = (fm_clampf(p * width, -1.0f, 1.0f) + 1.0f) * (FM_PI * 0.25f);
+        q->ratio[v] = fm_exp2f(spread * p / 1200.0f);
+        rmax = fm_maxf(rmax, q->ratio[v]);
         q->gl[v] = g * fm_cosf(a) * 1.41421356f;
         q->gr[v] = g * fm_sinf(a) * 1.41421356f;
         sum += g * g;
     }
     norm = 1.0f / fm_sqrtf(sum);
-    for (v = 0; v < n; v++) { q->gl[v] *= norm; q->gr[v] *= norm; }
-    L = level_for(hz * fm_exp2f(spread / 1200.0f));
-    q->t = tab[P.wave[o] < W_N ? P.wave[o] : 0][L];
-    q->tk = tsc[P.wave[o] < W_N ? P.wave[o] : 0][L];
-    q->sh = 32u - TBITS[L];
+    for (v = 0; v < n; v++) {
+        q->gl[v] *= norm;
+        q->gr[v] *= norm;
+    }
+    q->rmax = rmax;
 }
 
-static float bus_l[16], bus_r[16];
+/* the step's oscillator at hz: each voice's increment, the table for the highest voice, the gains in Q15 with the
+ * table's own scale and A-B (go) folded in (at most ~0.85: room under 1) */
+static void osc_step(uint32_t o, float hz, float go)
+{
+    osc_t *q = &osc[o];
+    uint32_t v, L, w = P.wave[o] < W_N ? P.wave[o] : 0u;
+    float k, G;
+    hz = fm_clampf(hz, 1.0f, 20000.0f);
+    L = level_for(hz * q->rmax);
+    k = hz / FS2 * 4294967296.0f;        /* (under 2^31 at 20 kHz: a signed conversion does) */
+    G = go * 0.5f * tsc[w][L] * TAB_ONE * 32768.0f;
+    q->t = tab[w][L];
+    q->sh = 32u - TBITS[L];
+    for (v = 0; v < q->n; v++) {
+        q->inc[v] = (uint32_t)(int32_t)(k * q->ratio[v]);
+        q->ql[v] = (int32_t)fm_minf(q->gl[v] * G + 0.5f, 32767.0f);
+        q->qr[v] = (int32_t)fm_minf(q->gr[v] * G + 0.5f, 32767.0f);
+    }
+}
 
-void dsp_render(float *l, float *r, uint32_t n)
+/* the step's 16 samples of an oscillator into the integer bus. A sample is the table's two points around the phase
+ * and 15 bits of the fraction between them, all in integers: the FM-1's float operations each wait for the last
+ * (0.1's float loop took ~76 cycles a voice-sample), its integer ones hardly wait. A voice adds (s * gain) >> 8: at
+ * most 2^22 each, 2^26 for all 16 */
+static int32_t ibl[16], ibr[16];
+
+static void osc_run(osc_t *q, int mono)
+{
+    const int16_t *t = q->t;
+    uint32_t sh = q->sh, fs = 32u - sh, v, j;
+    for (v = 0; v < q->n; v++) {
+        uint32_t ph = q->ph[v], inc = q->inc[v];
+        int32_t gl = q->ql[v], gr = q->qr[v];
+        if (mono)
+            for (j = 0; j < 16u; j++) {
+                uint32_t i;
+                int32_t a, s;
+                ph += inc;
+                i = ph >> sh;
+                a = t[i];
+                s = a + (((t[i + 1u] - a) * (int32_t)((ph << fs) >> 17)) >> 15);
+                ibl[j] += (s * gl) >> 8;
+            }
+        else
+            for (j = 0; j < 16u; j++) {
+                uint32_t i;
+                int32_t a, s;
+                ph += inc;
+                i = ph >> sh;
+                a = t[i];
+                s = a + (((t[i + 1u] - a) * (int32_t)((ph << fs) >> 17)) >> 15);
+                ibl[j] += (s * gl) >> 8;
+                ibr[j] += (s * gr) >> 8;
+            }
+        q->ph[v] = ph;
+    }
+}
+
+#define KQ (1.0f / (128.0f * TAB_ONE))  /* the integer bus to the voice's scale */
+static float bus_l[16], bus_r[16];
+static int was_mono = 1, last_stereo;
+
+/* a block's settings, worked out from the knobs once a block (in the flash: their laws' pow and exp) for its steps
+ * and samples (in RAM) */
+typedef struct {
+    float gk, a_lin, a_k, sus, d_k, r_k, d_lin, r_lin;      /* GLIDE; the amp's attack, decay and release */
+    float ga, gb, subg, noiseg, drive, dcomp, outg;          /* A-B, SUB, NOISE, DRIVE, LEVEL */
+    float bp, ra, rb, half_hz, sub_div;                      /* B PITCH; the beat; the sub's octave */
+    float lc, key, kt, skt;                                  /* CUTOFF (log2 Hz), KEY, RES as k and 1/Q */
+    float pk;                                                /* (out: the block's peak) */
+    uint32_t lin, clean, ftype, sub_tri, fixed;
+    int mono, xfade;
+} blk_t;
+static blk_t K;
+
+/* A block's steps and samples, from RAM: out of the way of the flash cache's misses, which the screen's drawing
+ * between blocks brings. flatten inlines everything it calls, so it reaches nothing in the flash (the build checks
+ * that over the disassembly) */
+PLAT_RAM_CODE __attribute__((flatten)) static void render_steps(float *l, float *r, uint32_t n)
 {
     uint32_t sbk, j, o, v;
-    float glide_s = dsp_glide_law(P.glide);
-    float gk = glide_s > 0.0005f ? 1.0f - fm_expf(-3.0f * (float)SB / (glide_s * FS)) : 1.0f;   /* 95 % in GLIDE */
-    float a_t = dsp_time_law(P.a, 1), a_lin = 1.0f / (a_t * FS), a_k = 1.0f - fm_expf(-1.466f / (a_t * FS));
-    float sus = (float)P.s / 100.0f, d_t = dsp_time_law(P.d, 0), r_t = dsp_time_law(P.r, 0);
-    float d_k = fm_expf(-4.6f / (d_t * FS)), r_k = fm_expf(-4.6f / (r_t * FS));
-    float d_lin = 1.0f / (d_t * FS), r_lin = 1.0f / (r_t * FS);
-    float mixb = (float)P.mix / 100.0f * (FM_PI * 0.5f), ga = fm_cosf(mixb), gb = fm_sinf(mixb);
-    float subg = (float)P.sub / 100.0f, noiseg = (float)P.noise / 100.0f * 0.35f;
-    float dx = (float)P.drive / 100.0f, drive = P.drive ? 1.0f + 19.0f * dx * dx : 0.0f;
-    float dcomp = drive > 0.0f ? 0.5f / fm_tanhf(drive * 0.5f) : 0.0f;
-    float outg = OUT_G * 2.0f * ((float)P.level / 100.0f) * ((float)P.level / 100.0f);
+    int mono = K.mono, xfade = K.xfade;
     float pk = 0.0f;
-    uint32_t lin = P.curve == EC_LIN, clean = P.sub_clean, ftype = P.ftype < F_N ? P.ftype : F_LP24;
-    uint32_t sub_tri = P.sub_wave == SUB_TRI1 || P.sub_wave == SUB_TRI2;
-    float sub_div = (P.sub_wave == SUB_SINE2 || P.sub_wave == SUB_TRI2) ? 0.25f : 0.5f;
-    if (ftype != last_ftype) {           /* a new filter starts from rest: no old state thumps */
-        for (o = 0; o < 2u; o++) {
-            for (v = 0; v < 4u; v++) lad[o].s[v] = 0.0f;
-            svf[o].ic1 = svf[o].ic2 = 0.0f;
-        }
-        last_ftype = ftype;
-    }
     for (sbk = 0; sbk < n / SB; sbk++) {
-        float note, f0, fa, fb, bhz, outl[8], outr[8], pinc, binc, bp = (float)P.bpitch / 12.0f;
+        float note, f0, fa, fb, bhz, outl[8], outr[8], pinc, subk;
         const int16_t *st;
         uint32_t ssh, sl0;
-        float subk;
         /* -- the step: pitch, oscillators, filter -- */
-        if (glide_on) note_cur += (note_tgt - note_cur) * gk; else note_cur = note_tgt;
+        if (glide_on) note_cur += (note_tgt - note_cur) * K.gk; else note_cur = note_tgt;
         note = note_cur + bend_st * (float)P.bend + tune_ct / 100.0f;
         f0 = 440.0f * fm_exp2f((note - 69.0f) / 12.0f);
-        if (P.beat_mode == BM_FIXED) {   /* hertz: the same beat on every note */
-            float h = dsp_beat_fixed_hz(P.beat) * 0.5f;
-            fa = fm_maxf(f0 - h, 1.0f);
-            fb = f0 * fm_exp2f(bp) + h;
-            bhz = 2.0f * h;
-        } else {                         /* cents: the beat follows the key */
-            float c = dsp_beat_cents(P.beat) / 2400.0f;
-            fa = f0 * fm_exp2f(-c);
-            fb = f0 * fm_exp2f(bp + c);
-            bhz = fb - fa * fm_exp2f(bp);
+        if (K.fixed) {
+            fa = fm_maxf(f0 - K.half_hz, 1.0f);
+            fb = f0 * K.rb + K.half_hz;
+            bhz = 2.0f * K.half_hz;
+        } else {
+            fa = f0 * K.ra;
+            fb = f0 * K.rb;
+            bhz = fb - fa * K.bp;
         }
-        osc_step(0, fa);
-        osc_step(1, fb);
-        filter_step(note, ftype);
-        sub_inc = (uint32_t)(f0 * sub_div / FS2 * 4294967296.0f);
-        sl0 = sub_tri ? level_for(f0 * sub_div) : 0u;
-        st = tab[sub_tri ? W_TRI : W_SINE][sl0];
-        subk = subg * 0.5f * tsc[sub_tri ? W_TRI : W_SINE][sl0];
+        osc_step(0, fa, K.ga);
+        osc_step(1, fb, K.gb);
+        filter_step(note, K.ftype, K.lc, K.key, K.kt, K.skt);
+        sub_inc = (uint32_t)(int32_t)(fm_minf(f0 * K.sub_div, 20000.0f) / FS2 * 4294967296.0f);
+        sl0 = K.sub_tri ? level_for(f0 * K.sub_div) : 0u;
+        st = tab[K.sub_tri ? W_TRI : W_SINE][sl0];
+        subk = K.subg * 0.5f * tsc[K.sub_tri ? W_TRI : W_SINE][sl0];
         ssh = 32u - TBITS[sl0];
         pinc = f0 / FS;
-        binc = bhz / FS;
         /* -- 16 samples at 88.2 kHz -- */
-        for (j = 0; j < 16u; j++) { bus_l[j] = 0.0f; bus_r[j] = 0.0f; }
+        for (j = 0; j < 16u; j++) { ibl[j] = 0; ibr[j] = 0; }
         for (o = 0; o < 2u; o++) {
             osc_t *q = &osc[o];
-            float go = o ? gb : ga;
-            if (go < 1e-4f) { for (v = 0; v < q->n; v++) q->ph[v] += q->inc[v] * 16u; continue; }
-            for (v = 0; v < q->n; v++) {
-                const int16_t *t = q->t;
-                uint32_t ph = q->ph[v], inc = q->inc[v], sh = q->sh;
-                float gl = q->gl[v] * go * 0.5f * q->tk, gr = q->gr[v] * go * 0.5f * q->tk;
-                for (j = 0; j < 16u; j++) {
-                    float s;
-                    ph += inc;
-                    s = lookup(t, sh, ph);
-                    bus_l[j] += s * gl;
-                    bus_r[j] += s * gr;
-                }
-                q->ph[v] = ph;
-            }
+            if ((o ? K.gb : K.ga) < 1e-4f) { for (v = 0; v < q->n; v++) q->ph[v] += q->inc[v] * 16u; continue; }
+            osc_run(q, mono);
         }
-        if (!clean && subg > 0.0f) {                     /* THRU: the sub into the shaper and filter */
+        for (j = 0; j < 16u; j++) bus_l[j] = (float)ibl[j] * KQ;
+        if (!mono)
+            for (j = 0; j < 16u; j++) bus_r[j] = (float)ibr[j] * KQ;
+        if (!K.clean && K.subg > 0.0f) {                 /* THRU: the sub into the shaper and filter */
             uint32_t ph = sub_ph;
             for (j = 0; j < 16u; j++) {
                 float s;
@@ -507,63 +569,76 @@ void dsp_render(float *l, float *r, uint32_t n)
             }
             sub_ph = ph;
         }
-        if (noiseg > 0.0f)
+        if (K.noiseg > 0.0f)
             for (j = 0; j < 16u; j++) {
-                float s = (float)(int32_t)rnd() * (1.0f / 2147483648.0f) * noiseg;
+                float s = (float)(int32_t)rnd() * (1.0f / 2147483648.0f) * K.noiseg;
                 bus_l[j] += s;
                 bus_r[j] += s;
             }
-        if (drive > 0.0f)                                /* SOFT: tanh, its level kept where 0.5 was */
-            for (j = 0; j < 16u; j++) {
-                bus_l[j] = fm_tanhf(bus_l[j] * drive) * dcomp;
-                bus_r[j] = fm_tanhf(bus_r[j] * drive) * dcomp;
-            }
-        if (ftype == F_LP24)
-            for (j = 0; j < 16u; j++) {
-                bus_l[j] = ladder(&lad[0], bus_l[j]);
-                bus_r[j] = ladder(&lad[1], bus_r[j]);
-            }
-        else
-            for (j = 0; j < 16u; j++) {
-                bus_l[j] = svf_tick(&svf[0], bus_l[j], ftype);
-                bus_r[j] = svf_tick(&svf[1], bus_r[j], ftype);
-            }
-        for (j = 0; j < 16u; j++) { hb[0][HB_N - 1u + j] = bus_l[j]; hb[1][HB_N - 1u + j] = bus_r[j]; }
+        if (K.drive > 0.0f) {                            /* SOFT: tanh, its level kept where 0.5 was */
+            float d = K.drive, c = K.dcomp;
+            for (j = 0; j < 16u; j++) bus_l[j] = fm_tanhf(bus_l[j] * d) * c;
+            if (!mono)
+                for (j = 0; j < 16u; j++) bus_r[j] = fm_tanhf(bus_r[j] * d) * c;
+        }
+        if (K.ftype == F_LP24) {
+            if (mono)
+                for (j = 0; j < 16u; j++) bus_l[j] = ladder(&lad[0], bus_l[j]);
+            else
+                for (j = 0; j < 16u; j++) {
+                    bus_l[j] = ladder(&lad[0], bus_l[j]);
+                    bus_r[j] = ladder(&lad[1], bus_r[j]);
+                }
+        } else {
+            uint32_t t = K.ftype;
+            if (mono)
+                for (j = 0; j < 16u; j++) bus_l[j] = svf_tick(&svf[0], bus_l[j], t);
+            else
+                for (j = 0; j < 16u; j++) {
+                    bus_l[j] = svf_tick(&svf[0], bus_l[j], t);
+                    bus_r[j] = svf_tick(&svf[1], bus_r[j], t);
+                }
+        }
+        for (j = 0; j < 16u; j++) hb[0][HB_N - 1u + j] = bus_l[j];
         decimate(hb[0], outl);
-        decimate(hb[1], outr);
+        if (!mono) {
+            for (j = 0; j < 16u; j++) hb[1][HB_N - 1u + j] = bus_r[j];
+            decimate(hb[1], outr);
+        }
         /* -- 8 samples at 44.1 kHz: the amp, a CLEAN sub, the level -- */
         for (j = 0; j < 8u; j++) {
             float a, sl, sr;
             switch (stage) {
             case ST_A:
-                if (lin) env += a_lin; else env += (1.3f - env) * a_k;
+                if (K.lin) env += K.a_lin; else env += (1.3f - env) * K.a_k;
                 if (env >= 1.0f) { env = 1.0f; stage = ST_D; }
                 break;
             case ST_D:
-                if (lin) { env -= d_lin; if (env <= sus) { env = sus; stage = ST_S; } }
-                else { env = sus + (env - sus) * d_k; if (env - sus < 0.0001f) { env = sus; stage = ST_S; } }
+                if (K.lin) { env -= K.d_lin; if (env <= K.sus) { env = K.sus; stage = ST_S; } }
+                else { env = K.sus + (env - K.sus) * K.d_k; if (env - K.sus < 0.0001f) { env = K.sus; stage = ST_S; } }
                 break;
             case ST_S:
-                env += (sus - env) * 0.002f;
+                env += (K.sus - env) * 0.002f;
                 break;
             case ST_R:
-                if (lin) env -= r_lin; else env *= r_k;
+                if (K.lin) env -= K.r_lin; else env *= K.r_k;
                 if (env <= 0.00002f) { env = 0.0f; stage = ST_IDLE; }
                 break;
             default: env = 0.0f;
             }
             a = env * vel_g;
             sl = outl[j] * a;
-            sr = outr[j] * a;
-            if (clean && subg > 0.0f) {                  /* CLEAN: the sub past it all, on the amp */
+            sr = mono ? sl : outr[j] * a;
+            if (xfade) sr += (sl - sr) * (float)(sbk * SB + j + 1u) / (float)n;
+            if (K.clean && K.subg > 0.0f) {              /* CLEAN: the sub past it all, on the amp */
                 float s;
                 sub_ph += sub_inc * 2u;
                 s = lookup(st, ssh, sub_ph) * subk * a;
                 sl += s;
                 sr += s;
             }
-            sl *= outg;
-            sr *= outg;
+            sl *= K.outg;
+            sr *= K.outg;
             l[sbk * SB + j] = sl;
             r[sbk * SB + j] = sr;
             if (fm_fabsf(sl) > pk) pk = fm_fabsf(sl);
@@ -572,21 +647,91 @@ void dsp_render(float *l, float *r, uint32_t n)
             ph0 += pinc;
             if (ph0 >= 1.0f) { ph0 -= 1.0f; dv.wrap_at = scope_w; }
             scope_w = (scope_w + 1u) & (DSP_SCOPE - 1u);
-            beat_ph += binc;
-            if (beat_ph >= 1.0f) beat_ph -= 1.0f;
-            if (beat_ph < 0.0f) beat_ph += 1.0f;
         }
+        beat_ph += bhz * (float)SB / FS;
+        beat_ph -= fm_floorf(beat_ph);
         if (sbk == 0u) { dv.f0 = f0; dv.beat_hz = bhz; dv.note = note; dv.period = FS / f0; }
     }
+    K.pk = pk;
+}
+
+/* The voice. Mono when WIDTH is 0 (every unison voice in the middle, the sub and noise always are): one channel
+ * through the shaper, filter and half-band, copied to the other */
+void dsp_render(float *l, float *r, uint32_t n)
+{
+    uint32_t j, o, v;
+    float glide_s = dsp_glide_law(P.glide), a_t = dsp_time_law(P.a, 1), d_t = dsp_time_law(P.d, 0);
+    float r_t = dsp_time_law(P.r, 0), mixb = (float)P.mix / 100.0f * (FM_PI * 0.5f), dx = (float)P.drive / 100.0f;
+    int mono = P.width == 0u;
+    K.gk = glide_s > 0.0005f ? 1.0f - fm_expf(-3.0f * (float)SB / (glide_s * FS)) : 1.0f;   /* 95 % in GLIDE */
+    K.a_lin = 1.0f / (a_t * FS);
+    K.a_k = 1.0f - fm_expf(-1.466f / (a_t * FS));
+    K.sus = (float)P.s / 100.0f;
+    K.d_k = fm_expf(-4.6f / (d_t * FS));
+    K.r_k = fm_expf(-4.6f / (r_t * FS));
+    K.d_lin = 1.0f / (d_t * FS);
+    K.r_lin = 1.0f / (r_t * FS);
+    K.ga = fm_cosf(mixb);
+    K.gb = fm_sinf(mixb);
+    K.subg = (float)P.sub / 100.0f;
+    K.noiseg = (float)P.noise / 100.0f * 0.35f;
+    K.drive = P.drive ? 1.0f + 19.0f * dx * dx : 0.0f;
+    K.dcomp = K.drive > 0.0f ? 0.5f / fm_tanhf(K.drive * 0.5f) : 0.0f;
+    K.outg = OUT_G * 2.0f * ((float)P.level / 100.0f) * ((float)P.level / 100.0f);
+    K.bp = fm_exp2f((float)P.bpitch / 12.0f);            /* B PITCH and the beat as ratios */
+    K.lc = fm_log2f(dsp_cutoff_law(P.cutoff));
+    K.key = (float)P.key / 100.0f;
+    K.kt = dsp_res_k(P.res);
+    K.skt = 1.0f / dsp_res_q(P.res);
+    K.lin = P.curve == EC_LIN;
+    K.clean = P.sub_clean;
+    K.ftype = P.ftype < F_N ? P.ftype : F_LP24;
+    K.sub_tri = P.sub_wave == SUB_TRI1 || P.sub_wave == SUB_TRI2;
+    K.fixed = P.beat_mode == BM_FIXED;
+    K.sub_div = (P.sub_wave == SUB_SINE2 || P.sub_wave == SUB_TRI2) ? 0.25f : 0.5f;
+    if (K.fixed) {                       /* hertz: the same beat on every note */
+        K.half_hz = dsp_beat_fixed_hz(P.beat) * 0.5f;
+        K.ra = 1.0f;
+        K.rb = K.bp;
+    } else {                             /* cents: the beat follows the key */
+        float c = dsp_beat_cents(P.beat) / 2400.0f;
+        K.half_hz = 0.0f;
+        K.ra = fm_exp2f(-c);
+        K.rb = K.bp * fm_exp2f(c);
+    }
+    if (K.ftype != last_ftype) {         /* a new filter starts from rest: no old state thumps */
+        for (o = 0; o < 2u; o++) {
+            for (v = 0; v < 4u; v++) lad[o].s[v] = 0.0f;
+            svf[o].ic1 = svf[o].ic2 = 0.0f;
+        }
+        last_ftype = K.ftype;
+    }
+    if (!mono && was_mono) {             /* stereo again: the right channel starts where the left is */
+        for (v = 0; v < 4u; v++) lad[1].s[v] = lad[0].s[v];
+        svf[1].ic1 = svf[0].ic1;
+        svf[1].ic2 = svf[0].ic2;
+        for (j = 0; j < HB_N - 1u + 16u; j++) hb[1][j] = hb[0][j];
+    }
+    was_mono = mono;
+    K.xfade = 0;
+    if (mono && last_stereo) {           /* mono again: one block more in stereo, the right fading into the left */
+        mono = 0;
+        K.xfade = 1;
+    }
+    last_stereo = !mono && !K.xfade;
+    K.mono = mono;
+    osc_layout(0);
+    osc_layout(1);
+    PLAT_FAR(render_steps)(l, r, n);
     for (o = 0; o < 2u; o++) {                           /* the filters' states: no denormals */
         for (v = 0; v < 4u; v++) lad[o].s[v] = fm_flush(lad[o].s[v]);
         svf[o].ic1 = fm_flush(svf[o].ic1);
         svf[o].ic2 = fm_flush(svf[o].ic2);
-        for (v = 0; v < osc[o].n; v++) dv.uph[o][v] = (float)osc[o].ph[v] * (1.0f / 4294967296.0f);
+        for (v = 0; v < osc[o].n; v++) dv.uph[o][v] = (float)(int32_t)(osc[o].ph[v] >> 1) * (1.0f / 2147483648.0f);
     }
     dv.env = env;
     dv.stage = stage;
-    dv.peak = pk;
+    dv.peak = K.pk;
     dv.held = gate && nst ? stk[nst - 1u] : -1;
     dv.scope_w = scope_w;
     dv.beat_ph = beat_ph;
@@ -597,9 +742,9 @@ void dsp_render(float *l, float *r, uint32_t n)
 void dsp_init(void)
 {
     tables_build();
+    osc[0].key = osc[1].key = 0xFFFFFFFFu;   /* (the layouts: worked out at the first block) */
     osc[0].n = osc[1].n = 1u;
     osc[0].t = osc[1].t = tab[W_SAW][0];
-    osc[0].tk = osc[1].tk = tsc[W_SAW][0];
     osc[0].sh = osc[1].sh = 32u - TBITS[0];
     dv.held = -1;
     dv.uni_cap = uni_cap;

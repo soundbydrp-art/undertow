@@ -28,5 +28,5 @@ jobs:
         sudo apt-get install -y -qq libfribidi0          # (the fonts: Pillow's raqm, as release.yml)
         ./build.sh
         python3 app/tools/devcheck.py app/build/undertow.dis dsp_ osc_step filter_step decimate ladder svf_tick lookup \
-          render_ app_render soft_limit --list dsp_render
+          render_ osc_layout osc_run app_render soft_limit --list render_steps
       packages: app/build/undertow.fwsc
