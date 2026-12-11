@@ -58,9 +58,11 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
   90 % of its time, wall clock, and gives them back only on a patch change: one shed could explain it).
   On 0.1.2 after reloading the patch (22:34): his SWARM 8+8 38 %, 8+1 28 %. So ~1.4 % a unison voice (stereo: ~58
   cycles a voice-sample for a 20.5-instruction loop: memory-bound, two table loads and two bus read-modify-writes),
-  ~15 % for the rest of SWARM; the earlier "16 %" was most likely the guard having cut voices. Next for the guard:
-  give a voice back after ~2 s with no overload and CPU under ~60 % (a cap step adds at most 2 voices, ~3 %, so a
-  real overload cannot come back from there; only spikes, such as a flash write, are forgiven).
+  ~15 % for the rest of SWARM; the earlier "16 %" was most likely the guard having cut voices. Since 11 Dec (in the
+  next build, not released yet): the guard gives one voice per oscillator back after GUARD_CALM (689 blocks, 2 s)
+  with no overload while the voice is under 55 %; an overload within the wait after a voice came back doubles the
+  wait (to 64 s at most); a patch change resets it all (guard_reset). basic.txt tests it with the simulator command
+  "overload N" (app_host_cmd, APP_HOST_CMD): 93 checks.
 - Clicks at note changes (Andy, on ORIGIN): MONO set each new note's VELOCITY level at once, mid-waveform; the touch
   keys' velocities differ press to press, so +21 dB above 3 kHz at changes. Since 0.1.2: vel_g glides to vel_t over
   3 ms (VEL_K) unless the voice is idle. app/tests/clicks.c (run by tests/run_tests.sh) holds it under +3 dB. Left as
@@ -185,7 +187,8 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
    the FM-1 off and on (it stays in update mode), another USB port, Install; if "not found", the page lists the ports
    Chrome sees ("Is the FM-1 under another name?"): a photo of it; or the MacBook with Chrome.
    22:31: installed in the end (which step did it: asked). Still to hear: whether ORIGIN's note-change click has gone,
-   and ATTACK 15-20 on ORIGIN. Then: the guard's recovery, and phase 2 (envelopes and LFOs run per step: cheap).
+   and ATTACK 15-20 on ORIGIN. The guard's recovery is built (above), for the next release. Then phase 2
+   (envelopes and LFOs run per step: cheap).
    More headroom later (phase 3's warps and effects): fewer memory trips per voice (two voices a pass), or osc B on
    the second core.
 2. Phase 2 (MOVEMENT): the SHAPE editor (points, curves, stock shapes, the black-key tools), TIMING pages, the MOD
