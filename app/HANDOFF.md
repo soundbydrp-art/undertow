@@ -55,7 +55,12 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
 - Andy's 0.1.1-beta readings (SETUP's CPU, 11 Dec): ORIGIN 13 % (0.1: 28 %); his own SWARM (8+8 voices, lots of
   detune) 36 % (factory SWARM on 0.1: 54 %); with one oscillator's unison dropped "like 16 %". Not linear: 2 voices
   13 %, 9 about 16 %, 16 at 36 %; asked him for SETUP's UNISON line (the CPU guard sheds a voice for any block over
-  90 % of its time, wall clock, and gives them back only on a patch change: one shed could explain it). Unresolved.
+  90 % of its time, wall clock, and gives them back only on a patch change: one shed could explain it).
+  On 0.1.2 after reloading the patch (22:34): his SWARM 8+8 38 %, 8+1 28 %. So ~1.4 % a unison voice (stereo: ~58
+  cycles a voice-sample for a 20.5-instruction loop: memory-bound, two table loads and two bus read-modify-writes),
+  ~15 % for the rest of SWARM; the earlier "16 %" was most likely the guard having cut voices. Next for the guard:
+  give a voice back after ~2 s with no overload and CPU under ~60 % (a cap step adds at most 2 voices, ~3 %, so a
+  real overload cannot come back from there; only spikes, such as a flash write, are forgiven).
 - Clicks at note changes (Andy, on ORIGIN): MONO set each new note's VELOCITY level at once, mid-waveform; the touch
   keys' velocities differ press to press, so +21 dB above 3 kHz at changes. Since 0.1.2: vel_g glides to vel_t over
   3 ms (VEL_K) unless the voice is idle. app/tests/clicks.c (run by tests/run_tests.sh) holds it under +3 dB. Left as
@@ -180,7 +185,9 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
    the FM-1 off and on (it stays in update mode), another USB port, Install; if "not found", the page lists the ports
    Chrome sees ("Is the FM-1 under another name?"): a photo of it; or the MacBook with Chrome.
    22:31: installed in the end (which step did it: asked). Still to hear: whether ORIGIN's note-change click has gone,
-   ATTACK 15-20 on ORIGIN, and SETUP's UNISON line and CPU with his SWARM at 8+8 and 8+1 after reloading the patch.
+   and ATTACK 15-20 on ORIGIN. Then: the guard's recovery, and phase 2 (envelopes and LFOs run per step: cheap).
+   More headroom later (phase 3's warps and effects): fewer memory trips per voice (two voices a pass), or osc B on
+   the second core.
 2. Phase 2 (MOVEMENT): the SHAPE editor (points, curves, stock shapes, the black-key tools), TIMING pages, the MOD
    pages on the black keys with their lights, VEL/PRESS/WHEEL/KEY.
 3. Phase 3 (FILTH), 4 (SAMPLES AND PRINT), 5 (RELEASE), as the design doc's build plan says.
