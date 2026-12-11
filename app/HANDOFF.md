@@ -45,9 +45,13 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
   website (Releases > new, a new tag vX.Y or vX.Y-beta on main, pre-release for -beta), which makes the tag and
   starts release.yml; its prepare job turns the empty release back into a draft, the build fills it, verify
   publishes it. If the website's tag doesn't start the workflow, run release.yml with workflow_dispatch on the tag
-  (`gh workflow run release.yml --ref vX.Y`: a dispatch on a tag ref builds as a tag). Then run site.yml (Actions >
-  Site for a release, the version without the v): make_site.py with the release's package into docs/ on main, the
-  emulator and words taken from docs/ (rebuild them first with `./make_docs.sh VERSION`). Pages serves main /docs.
+  (`gh workflow run release.yml --ref vX.Y`: a dispatch on a tag ref builds as a tag). verify's last step then starts
+  site.yml (since 0.1.1; by hand: Actions > Site for a release, the version without the v): make_site.py with the
+  release's package into docs/ on main, the emulator and words taken from docs/. So before Andy publishes, rebuild
+  those here with `PATH=/home/claude/shim:$PATH ./make_docs.sh VERSION`, then `git checkout -- docs/index.html
+  docs/manual/index.html` (make_docs writes preview pages without the Install link; keep the release's until
+  site.yml remakes them) and push. Pages serves main /docs. (The emulator's `reader/words.js` 404 is base's optional
+  fm1-reader import, caught by the page: it was there in 0.1 too.)
 - 0.1-beta, released 2026-12-06 (pre-release): Andy published it on the website (the form pre-filled by
   releases/new?tag=v0.1-beta&target=main&title=UNDERTOW+0.1-beta&prerelease=1), run 47635274942 built, tested,
   attested and published it: undertow-0.1-beta.fwsc 616,816 B, identity FM-1_74000100, sha256 6a3dbc39...dce3 (matches

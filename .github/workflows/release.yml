@@ -126,6 +126,7 @@ jobs:
     permissions:
       contents: write
       attestations: read
+      actions: write                                     # (to start the site's workflow, below)
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -150,3 +151,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh release edit "$GITHUB_REF_NAME" --draft=false
+      - name: The site for this release (site.yml, which a workflow's own events would not start)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run site.yml --ref main -f version="${GITHUB_REF_NAME#v}"
