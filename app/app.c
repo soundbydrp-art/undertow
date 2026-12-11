@@ -80,11 +80,25 @@ static const patch_t FACTORY[NPATCH] = {
         .mode = VM_MONO, .glide = 0, .bend = 2, .phase = PH_RANDOM, .velo = 30, .level = 52},
 };
 
+/* a factory patch whole: 0.1's settings above, with the movement (shapes as new, the matrix at 0) unless it has its
+ * own */
+static void factory(uint32_t i, patch_t *p)
+{
+    uint32_t g;
+    *p = FACTORY[i < NPATCH ? i : 0u];
+    for (g = 0; g < G_N; g++)
+        if (!p->g[g].n) shape_defaults(&p->g[g], g);
+}
+
 static int patch_valid(const patch_t *p)
 {
     uint32_t o;
     for (o = 0; o < 2u; o++)
         if (p->wave[o] >= W_N || p->voices[o] < 1u || p->voices[o] > DSP_NUNI || p->detune[o] > 100u) return 0;
+    for (o = 0; o < G_N; o++)
+        if (!shape_valid(&p->g[o], G_IS_LFO(o))) return 0;
+    for (o = 0; o < D_N * SRC_N; o++)
+        if (p->mod[o / SRC_N][o % SRC_N] < -100 || p->mod[o / SRC_N][o % SRC_N] > 100) return 0;
     return p->bpitch >= -24 && p->bpitch <= 24 && p->beat <= 100u && p->beat_mode < BM_N && p->width <= 100u &&
            p->blend <= 100u && p->mix <= 100u && p->sub <= 100u && p->sub_wave < SUB_N && p->sub_clean <= 1u &&
            p->noise <= 100u && p->shaper < SH_N && p->drive <= 100u && p->ftype < F_N && p->cutoff <= 100u &&
@@ -94,7 +108,10 @@ static int patch_valid(const patch_t *p)
 }
 
 /* ---------------------------------------------------------------------------------------------- session --- */
-#define SES_MAGIC 0x31305455u            /* "UT01" */
+/* The settings (OBJ_SESSION, "UT02") and each patch slot (OBJ_PATCH0 + i: a slot without one plays the factory's).
+ * 0.1 kept every patch in the settings ("UT01"): its saved patches move to their slots at the first start */
+#define SES_MAGIC 0x32305455u            /* "UT02" */
+#define SES1_MAGIC 0x31305455u           /* "UT01": 0.1's */
 #define OCT_LO (-3)
 #define OCT_HI 1
 typedef struct {
@@ -104,13 +121,23 @@ typedef struct {
     uint8_t chan;                        /* MIDI in: 0 any channel, else 1..16 */
     uint8_t bpm;                         /* the bassline's tempo, 60..200 */
     int8_t tune;                         /* cents, -50..50 */
-    uint8_t saved[NPATCH];               /* 1: user[i] is patch i as saved */
-    uint8_t rsv[1];
-    patch_t user[NPATCH];
+    int8_t press;                        /* PRESSURE: the keys' pressure, -5 .. 5 (0 as measured) */
+    uint8_t rsv[2];
 } session_t;
+typedef struct {                         /* 0.1's settings, with its patches in them */
+    uint32_t magic;
+    uint8_t slot;
+    int8_t oct;
+    uint8_t chan, bpm;
+    int8_t tune;
+    uint8_t saved[NPATCH], rsv[1];
+    uint8_t user[NPATCH][PATCH_V1];
+} session1_t;
 static session_t ses, disk;              /* as now, and as in the store */
+static patch_t bank[NPATCH];             /* each slot as stored: as saved, or the factory's */
+static uint8_t saved[NPATCH];            /* 1: the slot has a saved patch */
 
-static const patch_t *stored(uint32_t i) { return ses.saved[i] ? &ses.user[i] : &FACTORY[i]; }
+static const patch_t *stored(uint32_t i) { return &bank[i < NPATCH ? i : 0u]; }
 
 static int same(const void *a, const void *b, uint32_t n)
 {
@@ -126,31 +153,68 @@ static int dirty(void)                   /* the SAVE light: the patch or a setti
                                           * picked is kept by SAVE too, but picking one does not light it) */
 {
     return patch_dirty() || ses.oct != disk.oct || ses.chan != disk.chan || ses.bpm != disk.bpm ||
-           ses.tune != disk.tune;
+           ses.tune != disk.tune || ses.press != disk.press;
 }
 
 static void session_defaults(void)
 {
-    uint32_t i;
     ses.magic = SES_MAGIC;
     ses.slot = 0;
     ses.oct = -2;
     ses.chan = 0;
     ses.bpm = 172;
     ses.tune = 0;
-    for (i = 0; i < NPATCH; i++) ses.saved[i] = 0;
+    ses.press = 0;
+    ses.rsv[0] = ses.rsv[1] = 0;
+}
+
+static int session_ok(void)
+{
+    return ses.slot < NPATCH && ses.oct >= OCT_LO && ses.oct <= OCT_HI && ses.chan <= 16u && ses.bpm >= 60u &&
+           ses.bpm <= 200u && ses.tune >= -50 && ses.tune <= 50 && ses.press >= -5 && ses.press <= 5;
+}
+
+/* 0.1's settings: each saved patch into its slot (its sound as it was: no movement), then the settings as 0.2's.
+ * The patches first, so a power cut part way leaves "UT01" to move again */
+static int session_migrate(void)
+{
+    static session1_t old;               /* (244 bytes: not on the stack) */
+    uint32_t i;
+    if (plat_store_load(OBJ_SESSION, &old, sizeof old) != (int)sizeof old || old.magic != SES1_MAGIC) return 0;
+    for (i = 0; i < NPATCH; i++) {
+        patch_t p;
+        uint32_t k;
+        if (old.saved[i] != 1u) continue;
+        factory(i, &p);                  /* the movement as new, then 0.1's bytes over the start */
+        for (k = 0; k < G_N; k++) shape_defaults(&p.g[k], k);
+        for (k = 0; k < D_N * SRC_N; k++) p.mod[k / SRC_N][k % SRC_N] = 0;
+        for (k = 0; k < PATCH_V1; k++) ((uint8_t *)&p)[k] = old.user[i][k];
+        if (patch_valid(&p)) plat_store_save(OBJ_PATCH0 + i, &p, sizeof p);
+    }
+    session_defaults();
+    ses.slot = old.slot < NPATCH ? old.slot : 0u;
+    ses.oct = old.oct;
+    ses.chan = old.chan;
+    ses.bpm = old.bpm;
+    ses.tune = old.tune;
+    if (!session_ok()) session_defaults();
+    plat_store_save(OBJ_SESSION, &ses, sizeof ses);
+    return 1;
 }
 
 static void session_load(void)
 {
     uint32_t i;
     int ok = plat_store_load(OBJ_SESSION, &ses, sizeof ses) == (int)sizeof ses && ses.magic == SES_MAGIC &&
-             ses.slot < NPATCH && ses.oct >= OCT_LO && ses.oct <= OCT_HI && ses.chan <= 16u && ses.bpm >= 60u &&
-             ses.bpm <= 200u && ses.tune >= -50 && ses.tune <= 50;
-    for (i = 0; ok && i < NPATCH; i++)
-        if (ses.saved[i] > 1u || (ses.saved[i] && !patch_valid(&ses.user[i]))) ok = 0;
+             session_ok();
+    if (!ok && session_migrate()) ok = 1;
     if (!ok) session_defaults();
     disk = ses;
+    for (i = 0; i < NPATCH; i++) {
+        saved[i] = plat_store_load(OBJ_PATCH0 + i, &bank[i], sizeof bank[i]) == (int)sizeof bank[i] &&
+                   patch_valid(&bank[i]);
+        if (!saved[i]) factory(i, &bank[i]);
+    }
 }
 
 /* -------------------------------------------------------------------------------- the keys to the render --- */
@@ -218,7 +282,9 @@ static void riff_block(uint32_t n)       /* render */
 
 /* --------------------------------------------------------------------------------------------- MIDI in --- */
 static volatile uint32_t midi_seen;      /* messages in on our channel (the SETUP page) */
-static volatile uint8_t midi_wheel;      /* CC1, for the matrix to come */
+static volatile uint8_t midi_wheel;      /* CC1: WHEEL, the matrix's */
+static volatile uint8_t midi_press;      /* aftertouch (channel, or the sounding note's): PRESS with the keys' */
+static volatile uint8_t key_press;       /* the sounding key's pressure (the main loop's, touch_pressure) */
 
 static void midi_block(void)             /* render */
 {
@@ -236,6 +302,8 @@ static void midi_block(void)             /* render */
             else if (d1 == 120u || d1 == 123u) dsp_all_off();
             else if (d1 == 1u) midi_wheel = (uint8_t)d2;
         } else if (ty == 0xE0u) dsp_bend(((float)(d2 << 7 | d1) - 8192.0f) / 8192.0f);
+        else if (ty == 0xD0u) midi_press = (uint8_t)d1;   /* channel pressure */
+        else if (ty == 0xA0u && (int32_t)d1 == dv.held) midi_press = (uint8_t)d2;   /* the sounding note's */
     }
 }
 
@@ -262,6 +330,9 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     midi_block();
     riff_block(n);
     dsp_tune((float)ses.tune);
+    dsp_bpm((float)ses.bpm);
+    dsp_wheel((float)midi_wheel / 127.0f);
+    dsp_press((float)(key_press > midi_press ? key_press : midi_press) / 127.0f);
     dsp_render(bl, br, n & ~7u);
     for (i = n & ~7u; i < n; i++) bl[i] = br[i] = 0.0f;
     for (i = 0; i < n; i++) {
@@ -508,7 +579,8 @@ static void controls(uint32_t page, ctl_t c[4])
     default:                             /* SETUP */
         ctl_set(&c[0], "CLOCK", FM_DEAD, 0, 1, 0);
         ctl_set(&c[1], "BPM", FM_NUM, 60, 200, &ses.bpm);
-        ctl_set(&c[2], "PRESSURE", FM_DEAD, 0, 100, 0);
+        ctl_set(&c[2], "PRESSURE", FM_NUM, -5, 5, &ses.press);   /* the keys': + full pressure with less lean */
+        c[2].sgn = 1;
         ctl_set(&c[3], "TUNE", FM_TUNE, -50, 50, &ses.tune);
         c[3].sgn = 1;
         break;
@@ -687,25 +759,34 @@ static void load_patch(int32_t i)
     char t[24];
     i = (i % (int32_t)NPATCH + (int32_t)NPATCH) % (int32_t)NPATCH;
     ses.slot = (uint8_t)i;
+    dsp_shape_busy = 1;                  /* (the render keeps its shapes until P is whole) */
     P = *stored((uint32_t)i);
+    dsp_shape_busy = 0;
     guard_reset();
     ui.r_head = ui.r_main = ui.r_foot = 1;
     patch_label((uint32_t)i, t);
     app_say(t, "");
 }
 
+/* SAVE: the patch into its slot's object if it changed, the settings into theirs if they did (one erase each) */
 static void save(void)
 {
     char t[24];
-    ses.user[ses.slot] = P;
-    ses.saved[ses.slot] = 1;
+    int ok = 1;
     patch_label(ses.slot, t);
-    if (plat_store_save(OBJ_SESSION, &ses, sizeof ses) == 0) {
-        disk = ses;
-        app_say("SAVED", t);
-    } else {
-        app_say("SAVE", "FAILED");
+    if (patch_dirty()) {
+        ok = plat_store_save(OBJ_PATCH0 + ses.slot, &P, sizeof P) == 0;
+        if (ok) {
+            bank[ses.slot] = P;
+            saved[ses.slot] = 1;
+        }
     }
+    if (ok && !same(&ses, &disk, sizeof ses)) {
+        ok = plat_store_save(OBJ_SESSION, &ses, sizeof ses) == 0;
+        if (ok) disk = ses;
+    }
+    if (ok) app_say("SAVED", t);
+    else app_say("SAVE", "FAILED");
 }
 
 static void keys_all_off(void)
@@ -785,7 +866,9 @@ static void save_hold(uint32_t now)     /* SAVE held 1.2 s: the factory's versio
     char t[24];
     if (!ui.save_t || ui.save_acted || now - ui.save_t < 1200u) return;
     ui.save_acted = 1;
-    P = FACTORY[ses.slot];
+    dsp_shape_busy = 1;
+    factory(ses.slot, &P);
+    dsp_shape_busy = 0;
     patch_label(ses.slot, t);
     app_say("FACTORY", t);
     ui.r_main = ui.r_foot = 1;
@@ -1422,10 +1505,25 @@ void app_ui_init(void)
     ui.r_head = ui.r_main = ui.r_foot = 1;
 }
 
+/* PRESS from the keys: the sounding note's key, while it is down (F3 to C5 sense it); PRESSURE's sensitivity */
+static void press_poll(void)
+{
+    static int8_t set = 99;
+    uint32_t k, p = 0;
+    if (ses.press != set) {
+        touch_sens(ses.press);
+        set = ses.press;
+    }
+    for (k = 0; k < NKEYS; k++)
+        if (ui.key_note[k] >= 0 && ui.key_note[k] == dv.held) p = touch_pressure(k);
+    key_press = (uint8_t)p;
+}
+
 void app_frame(void)
 {
     uint32_t now = plat_ms(), i, lit = 0, sig;
     input();
+    press_poll();
     speak();
     save_hold(now);
     for (i = 0; i < 4u; i++)                 /* a footer cell's light goes out */

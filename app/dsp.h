@@ -6,6 +6,7 @@
  * from the render (app.c queues the keys to it). dv is what the screen reads back. */
 #pragma once
 #include <stdint.h>
+#include "mod.h"
 
 #define DSP_FS 44100.0f
 #define DSP_NUNI 8                       /* unison voices per oscillator, at most */
@@ -32,7 +33,11 @@ typedef struct {
     uint8_t a, d, s, r, curve;           /* AMP: ATTACK, DECAY, SUSTAIN, RELEASE, EC_* */
     uint8_t mode, glide, bend, phase, velo, level;   /* VM_*, GLIDE, BEND (semitones 0..24), PH_*, VELOCITY, LEVEL */
     uint8_t rsv[4];
+    /* (0.1's patch ends here: PATCH_V1 bytes) the movement (mod.h) */
+    shape_t g[G_N];                      /* ENV 1, ENV 2, LFO 1, LFO 2: their shapes and timing */
+    int8_t mod[D_N][SRC_N];              /* how far each source moves each destination, -100 .. 100 */
 } patch_t;
+#define PATCH_V1 38u                     /* 0.1's patch_t: what a saved one of then holds */
 
 typedef struct {
     float note, f0, beat_hz, beat_ph, env, peak, period, cutoff;   /* the voice now: its pitch (MIDI, gliding),
@@ -43,6 +48,11 @@ typedef struct {
     uint32_t stage, scope_w, wrap_at, uni_cap, blocks;   /* ST_*; the scope's next write, where the note's cycle last
                                                           * began; unison voices allowed; blocks rendered */
     float uph[2][DSP_NUNI];              /* each unison voice's phase, 0..1 */
+    float src[SRC_N];                    /* the matrix's sources now: ENVs 0..1, LFOs -1..1, VEL, PRESS, WHEEL 0..1,
+                                          * KEY -1..1 */
+    float mod[D_N];                      /* how far each destination is moved now (the matrix's sum) */
+    float gx[G_N];                       /* where each shape is, 0..1 (the playheads) */
+    uint32_t moved;                      /* bit d: destination d has a route */
 } dsp_view_t;
 
 extern patch_t P;
@@ -56,6 +66,10 @@ void dsp_all_off(void);
 void dsp_sustain(int on);
 void dsp_bend(float amount);             /* -1 .. 1, times BEND */
 void dsp_tune(float cents);
+void dsp_bpm(float bpm);                 /* SYNC's tempo */
+void dsp_press(float p);                 /* PRESS, 0..1: the held key's pressure or aftertouch */
+void dsp_wheel(float w);                 /* WHEEL, 0..1: CC1 */
+extern volatile uint8_t dsp_shape_busy;  /* the UI is changing P.g (several bytes): the render keeps its last copy */
 void dsp_render(float *l, float *r, uint32_t n);   /* n a multiple of 8 */
 void dsp_panic(void);
 void dsp_shed(void);                     /* one unison voice fewer per oscillator (down to 2): the CPU guard */

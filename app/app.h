@@ -15,8 +15,10 @@
 void app_overload(void);
 
 /* the store: the session (the patches as saved, the settings) and the panel calibration (the platform's) */
-enum { OBJ_SESSION, OBJ_PANEL, OBJ_NOBJ };
-#define APP_STORE_MAP {0xFC000u, 0xDC000u}
+/* the store's objects (numbers kept from release to release): the settings, the panel's calibration, and since 0.2
+ * each patch slot its own (a patch with its shapes and matrix is ~820 bytes: six outgrew the settings' 3840) */
+enum { OBJ_SESSION, OBJ_PANEL, OBJ_PATCH0, OBJ_PATCH5 = OBJ_PATCH0 + 5, OBJ_NOBJ };
+#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0x97000u, 0x99000u, 0x9B000u, 0x9D000u, 0x9F000u, 0xA1000u}
 
 /* the contract: the platform calls these */
 void app_init(void);                     /* boot: the engine's tables, then the saved session (or the factory's) */
