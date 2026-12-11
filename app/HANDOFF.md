@@ -171,6 +171,14 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
    browser does not see the loader's port within the installer's 30 s ("noloader"). Unplug, replug, reload the page,
    press Install: it finds the FM-1 in update mode and resumes (the loader waits until it is finished). If that ever
    fails, ask for a photo of the log box under the bar.
+   22:12, 11 Dec: Andy published 0.1.2-beta (17:38; built, signed, site updated: the page offers FM-1_74000102), but on
+   his Windows PC it failed repeatedly: "noloader" (the FM-1 showed its updating screen), then after replugs "FM-1 not
+   found". The loader is the same USB device every version (base/bsp/loader/loader.c: PID 0x0002, "ota-FM-1_900"), and
+   this morning's 0.1.1 install met it, so this is Windows / Chrome: Chrome on Windows can stop seeing hot-plugged MIDI
+   devices until it restarts, and a program holding a newly appeared port (WinMM ports are exclusive) blocks it. Nothing
+   is written before the loader talks to the page. Suggested: quit Chrome fully and MIDI programs (DAW, Serato), switch
+   the FM-1 off and on (it stays in update mode), another USB port, Install; if "not found", the page lists the ports
+   Chrome sees ("Is the FM-1 under another name?"): a photo of it; or the MacBook with Chrome.
 2. Phase 2 (MOVEMENT): the SHAPE editor (points, curves, stock shapes, the black-key tools), TIMING pages, the MOD
    pages on the black keys with their lights, VEL/PRESS/WHEEL/KEY.
 3. Phase 3 (FILTH), 4 (SAMPLES AND PRINT), 5 (RELEASE), as the design doc's build plan says.
