@@ -179,6 +179,8 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
    is written before the loader talks to the page. Suggested: quit Chrome fully and MIDI programs (DAW, Serato), switch
    the FM-1 off and on (it stays in update mode), another USB port, Install; if "not found", the page lists the ports
    Chrome sees ("Is the FM-1 under another name?"): a photo of it; or the MacBook with Chrome.
+   22:31: installed in the end (which step did it: asked). Still to hear: whether ORIGIN's note-change click has gone,
+   ATTACK 15-20 on ORIGIN, and SETUP's UNISON line and CPU with his SWARM at 8+8 and 8+1 after reloading the patch.
 2. Phase 2 (MOVEMENT): the SHAPE editor (points, curves, stock shapes, the black-key tools), TIMING pages, the MOD
    pages on the black keys with their lights, VEL/PRESS/WHEEL/KEY.
 3. Phase 3 (FILTH), 4 (SAMPLES AND PRINT), 5 (RELEASE), as the design doc's build plan says.
