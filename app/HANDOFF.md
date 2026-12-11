@@ -52,6 +52,10 @@ soundbydrp-art.github.io/undertow — front page, emulator (emu/), manual, audio
   docs/manual/index.html` (make_docs writes preview pages without the Install link; keep the release's until
   site.yml remakes them) and push. Pages serves main /docs. (The emulator's `reader/words.js` 404 is base's optional
   fm1-reader import, caught by the page: it was there in 0.1 too.)
+- 0.1.1-beta, released 2026-12-11 (pre-release, the CPU work): Andy published it on the website (02:49 UTC); run
+  48700895013 built, tested, attested and published it, then started site.yml itself (run 48701151473: the chain
+  works). undertow-0.1.1-beta.fwsc 616,816 B, identity FM-1_74000101, sha256 d01e420e...bacab (matches SHA256SUMS
+  and the site's copy, docs/firmware/); the install page's meta names 0.1.1-beta. Waiting on Andy's SETUP readings.
 - 0.1-beta, released 2026-12-06 (pre-release): Andy published it on the website (the form pre-filled by
   releases/new?tag=v0.1-beta&target=main&title=UNDERTOW+0.1-beta&prerelease=1), run 47635274942 built, tested,
   attested and published it: undertow-0.1-beta.fwsc 616,816 B, identity FM-1_74000100, sha256 6a3dbc39...dce3 (matches
