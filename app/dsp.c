@@ -466,39 +466,41 @@ static void osc_step(uint32_t o, float hz, float go)
  * most 2^22 each, 2^26 for all 16 */
 static int32_t ibl[16], ibr[16];
 
-/* the buses' addresses, read through volatile once a call: the compiler then walks a pointer along a bus, rather than
- * working out the bus's address, an index and an offset again each sample (it had too few registers to keep them) */
-static int32_t *volatile bus_at[2] = {ibl, ibr};
+/* a voice's point at phase ph: the table's two points around it and 15 bits of the fraction between them */
+static inline __attribute__((always_inline)) int32_t osc_pt(const int16_t *t, uint32_t sh, uint32_t fs, uint32_t ph)
+{
+    const int16_t *p = t + (ph >> sh);
+    int32_t a = p[0];
+    return a + (((p[1] - a) * (int32_t)((ph << fs) >> 17)) >> 15);
+}
 
 static void osc_run(osc_t *q, int mono)
 {
     const int16_t *t = q->t;
-    uint32_t sh = q->sh, fs = 32u - sh, v;
-    int32_t *b0 = bus_at[0], *b1 = bus_at[1];
+    uint32_t sh = q->sh, fs = 32u - sh, v, j;
     for (v = 0; v < q->n; v++) {
         uint32_t ph = q->ph[v], inc = q->inc[v];
-        int32_t gl = q->ql[v], gr = q->qr[v], *bl = b0, *br = b1;
+        int32_t gl = q->ql[v], gr = q->qr[v], s;
         if (mono)
-            do {
-                const int16_t *p;
-                int32_t a, s;
+            for (j = 0; j < 16u; j += 2u) {      /* (two samples a turn: the loop's own work halved) */
                 ph += inc;
-                p = t + (ph >> sh);
-                a = p[0];
-                s = a + (((p[1] - a) * (int32_t)((ph << fs) >> 17)) >> 15);
-                *bl++ += (s * gl) >> 8;
-            } while (bl != b0 + 16);
+                s = osc_pt(t, sh, fs, ph);
+                ibl[j] += (s * gl) >> 8;
+                ph += inc;
+                s = osc_pt(t, sh, fs, ph);
+                ibl[j + 1u] += (s * gl) >> 8;
+            }
         else
-            do {
-                const int16_t *p;
-                int32_t a, s;
+            for (j = 0; j < 16u; j += 2u) {
                 ph += inc;
-                p = t + (ph >> sh);
-                a = p[0];
-                s = a + (((p[1] - a) * (int32_t)((ph << fs) >> 17)) >> 15);
-                *bl++ += (s * gl) >> 8;
-                *br++ += (s * gr) >> 8;
-            } while (bl != b0 + 16);
+                s = osc_pt(t, sh, fs, ph);
+                ibl[j] += (s * gl) >> 8;
+                ibr[j] += (s * gr) >> 8;
+                ph += inc;
+                s = osc_pt(t, sh, fs, ph);
+                ibl[j + 1u] += (s * gl) >> 8;
+                ibr[j + 1u] += (s * gr) >> 8;
+            }
         q->ph[v] = ph;
     }
 }
