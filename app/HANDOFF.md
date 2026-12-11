@@ -20,7 +20,7 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
 - 0.1-beta (6 Dec): phase 1, the voice. 0.1.1-beta (11 Dec, 02:49 UTC): the CPU work. 0.1.2-beta (11 Dec, 17:38):
   a new velocity glides in over 3 ms (ORIGIN clicked at note changes). All pre-releases; Andy has 0.1.2 on his FM-1
   and confirmed the click has gone.
-- 0.2-beta: not published yet. Everything for it is on main (16a395d and before): the firmware, the manual, the
+- 0.2-beta: not published yet. Everything for it is on main (457aec1 and before): the firmware, the manual, the
   screenshots, the tour, and the 0.2-beta emulator in docs/emu. Andy publishes it from the prefilled form:
   https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2-beta&target=main&title=UNDERTOW+0.2-beta&prerelease=1
   Then release.yml builds, tests, signs and publishes it (identity FM-1_74000200 expected), and starts site.yml, which
