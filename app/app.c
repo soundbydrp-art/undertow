@@ -27,6 +27,10 @@
 #define UC_LIT RGB(20, 29, 39)
 #define UC_TEAL RGB(99, 240, 218)        /* oscillator A, and the pages' accent */
 #define UC_LAV RGB(183, 166, 255)        /* oscillator B */
+/* one colour per source, everywhere: the SHAPE pages, MOD's bars, the footer (ENV 1, ENV 2, LFO 1, LFO 2, VEL, PRESS,
+ * WHEEL, KEY) */
+static const uint16_t SRC_COL[SRC_N] = {RGB(255, 138, 61), RGB(126, 224, 91), RGB(54, 215, 247), RGB(240, 98, 214),
+                                        RGB(243, 245, 247), RGB(255, 211, 77), RGB(99, 240, 218), RGB(183, 166, 255)};
 
 static uint16_t blend(uint16_t fg, uint16_t bg, uint32_t a)   /* fg over bg, a of 256 */
 {
@@ -390,10 +394,14 @@ static void guard_reset(void)            /* a patch change: every voice back, th
 }
 
 /* ---------------------------------------------------------------------------------------------- the UI --- */
-enum { PG_PERFORM, PG_FILTER, PG_OSCA, PG_OSCB, PG_TUNE, PG_MIX, PG_AMP, PG_VOICE, PG_SETUP, NPAGE };
-static const char *const PAGE_NAME[NPAGE] = {"PERFORM", "FILTER", "OSC A", "OSC B", "TUNE",
-                                             "MIX", "AMP", "VOICE", "SETUP"};
-static const uint8_t PAGE_BTN[NPAGE] = {B_HOME, B_HOME, B_EDIT, B_EDIT, B_EDIT, B_EDIT, B_ENV, B_GLO, B_GLO};
+enum { PG_PERFORM, PG_FILTER, PG_OSCA, PG_OSCB, PG_TUNE, PG_MIX, PG_AMP, PG_ENV1S, PG_ENV1T, PG_ENV2S, PG_ENV2T,
+       PG_LFO1S, PG_LFO1T, PG_LFO2S, PG_LFO2T, PG_MOD, PG_MOD2, PG_VOICE, PG_SETUP, NPAGE };
+static const char *const PAGE_NAME[NPAGE] = {"PERFORM", "FILTER", "OSC A", "OSC B", "TUNE", "MIX", "AMP",
+                                             "ENV 1 SHAPE", "ENV 1 TIMING", "ENV 2 SHAPE", "ENV 2 TIMING",
+                                             "LFO 1 SHAPE", "LFO 1 TIMING", "LFO 2 SHAPE", "LFO 2 TIMING",
+                                             "MOD", "MOD 2", "VOICE", "SETUP"};
+static const uint8_t PAGE_BTN[NPAGE] = {B_HOME, B_HOME, B_EDIT, B_EDIT, B_EDIT, B_EDIT, B_ENV, B_ENV, B_ENV, B_ENV,
+                                        B_ENV, B_LFO, B_LFO, B_LFO, B_LFO, B_SEL, B_SEL, B_GLO, B_GLO};
 
 static struct {
     uint8_t page;
@@ -503,7 +511,10 @@ static void speak(void)
 
 /* ----------------------------------------------------------------------------------------- the controls --- */
 enum { FM_DEAD, FM_NUM, FM_PCT, FM_BEAT, FM_CUTOFF, FM_ATTACK, FM_TIME, FM_GLIDE, FM_SEMI, FM_DETUNE, FM_ENUM,
-       FM_TUNE };
+       FM_TUNE,
+       /* the movement's (move_ui.c): SHAPE's knobs, TIMING's values, a MOD depth */
+       FM_SPOINT, FM_STIME, FM_SLEVEL, FM_SCURVE, FM_ELEN, FM_LRATE, FM_DIV, FM_RATIO, FM_SUS, FM_FADE, FM_PHASE,
+       FM_MOD };
 typedef struct {
     const char *label;
     uint8_t fmt, sgn;                    /* how it shows; sgn: the value is an int8_t */
@@ -511,6 +522,18 @@ typedef struct {
     void *p;                             /* the value (0: not in this build) */
     const char *const *names;            /* FM_ENUM */
 } ctl_t;
+
+/* the movement's pages (move_ui.c, included with the drawing below) */
+static int page_g(uint32_t page);
+static int move_controls(uint32_t page, ctl_t c[4]);
+static int32_t move_ctl_get(const ctl_t *c);
+static int move_ctl_text(const ctl_t *c, char *v, const char **u);
+static int move_algo_info(uint32_t page, const char **label, const char **val);
+static int move_algo_turn(int32_t e);
+static int move_turn(uint32_t k, int32_t e);
+static int move_key(uint32_t key);
+static void move_lights(uint32_t *bright, uint32_t *mid, uint32_t *dim);
+static void move_patch_loaded(void);
 
 static const char *const PATH_NAME[2] = {"THRU", "CLEAN"};
 static const char *const PHASE_NAME[PH_N] = {"FREE", "RESET", "RANDOM"};
@@ -576,7 +599,7 @@ static void controls(uint32_t page, ctl_t c[4])
         c[2].names = PHASE_NAME;
         ctl_set(&c[3], "VELOCITY", FM_PCT, 0, 100, &P.velo);
         break;
-    default:                             /* SETUP */
+    case PG_SETUP:
         ctl_set(&c[0], "CLOCK", FM_DEAD, 0, 1, 0);
         ctl_set(&c[1], "BPM", FM_NUM, 60, 200, &ses.bpm);
         ctl_set(&c[2], "PRESSURE", FM_NUM, -5, 5, &ses.press);   /* the keys': + full pressure with less lean */
@@ -584,12 +607,14 @@ static void controls(uint32_t page, ctl_t c[4])
         ctl_set(&c[3], "TUNE", FM_TUNE, -50, 50, &ses.tune);
         c[3].sgn = 1;
         break;
+    default: move_controls(page, c); break;
     }
 }
 
 static int32_t ctl_get(const ctl_t *c)
 {
     if (!c->p) return c->lo;
+    if (c->fmt >= FM_SPOINT && c->fmt <= FM_SCURVE) return move_ctl_get(c);
     return c->sgn ? (int32_t)*(int8_t *)c->p : (int32_t)*(uint8_t *)c->p;
 }
 
@@ -629,6 +654,7 @@ static void ctl_text(const ctl_t *c, char *v, const char **u)
     int32_t x = ctl_get(c);
     *u = "";
     v[0] = 0;
+    if (c->p && move_ctl_text(c, v, u)) return;
     switch (c->fmt) {
     case FM_DEAD: text_cat(v, "-"); break;
     case FM_NUM: int_text(x, v); break;
@@ -681,7 +707,8 @@ static void algo_info(uint32_t page, const char **label, const char **val)
     case PG_MIX: *label = "SUB"; *val = SUB_NAME[P.sub_wave]; break;
     case PG_AMP: *label = "CURVE"; *val = CURVE_NAME[P.curve]; break;
     case PG_VOICE: *label = "MODE"; *val = MODE_NAME[P.mode]; break;
-    default: *label = "MIDI IN"; *val = CHAN_NAME[ses.chan]; break;
+    case PG_SETUP: *label = "MIDI IN"; *val = CHAN_NAME[ses.chan]; break;
+    default: if (!move_algo_info(page, label, val)) { *label = ""; *val = ""; } break;
     }
 }
 
@@ -689,6 +716,7 @@ static void algo_turn(int32_t e)
 {
     int32_t d = e > 0 ? 1 : -1;
     const char *label, *val;
+    if (move_algo_turn(e)) return;
     switch (ui.page) {
     case PG_FILTER: P.ftype = (uint8_t)clamp((int32_t)P.ftype + d, 0, F_N - 1); break;
     case PG_OSCA: P.wave[0] = (uint8_t)clamp((int32_t)P.wave[0] + d, 0, W_N - 1); break;
@@ -721,6 +749,7 @@ static int32_t accel(uint32_t enc, int32_t e)   /* quick turns move further */
 static void turn(uint32_t k, int32_t e)
 {
     ctl_t c[4];
+    if (move_turn(k, e)) return;
     controls(ui.page, c);
     if (!c[k].p) {
         app_say(c[k].label, "IN A LATER BUILD");
@@ -762,6 +791,7 @@ static void load_patch(int32_t i)
     dsp_shape_busy = 1;                  /* (the render keeps its shapes until P is whole) */
     P = *stored((uint32_t)i);
     dsp_shape_busy = 0;
+    move_patch_loaded();
     guard_reset();
     ui.r_head = ui.r_main = ui.r_foot = 1;
     patch_label((uint32_t)i, t);
@@ -809,6 +839,7 @@ static void input(void)
         if ((keys & bit) && !(ui.keys & bit)) {
             int32_t note = clamp(53 + (int32_t)k + 12 * ses.oct, 0, 127);
             uint32_t v = touch_vel(k);
+            if (move_key(k)) continue;   /* a tool or a destination: no note */
             ui.key_note[k] = note;
             ev_push(QE_ON, (uint32_t)note, v ? v : 100u);
             plat_midi_send(0x09u | (0x90u | midi_out_ch()) << 8 | (uint32_t)note << 16 | (v ? v : 100u) << 24, TO_USB);
@@ -826,7 +857,7 @@ static void input(void)
         }
         if (!(btn & bit) || (ui.btn & bit)) continue;
         switch (k) {
-        case B_HOME: case B_EDIT: case B_ENV: case B_GLO: page_button(k); break;
+        case B_HOME: case B_EDIT: case B_ENV: case B_LFO: case B_SEL: case B_GLO: page_button(k); break;
         case B_SAVE: ui.save_t = plat_ms() | 1u; ui.save_acted = 0; break;
         case B_PLAY:
             riff_want = (uint8_t)!riff_want;
@@ -843,8 +874,6 @@ static void input(void)
             ui.r_main = 1;
             break;
         }
-        case B_SEL: app_say("MOD MATRIX", "NEXT BUILD"); break;
-        case B_LFO: app_say("LFOS", "NEXT BUILD"); break;
         case B_FX: app_say("FX", "COMING LATER"); break;
         case B_REC: app_say("PRINT", "COMING LATER"); break;
         default: app_say(k == B_ARP ? "ARP" : "SEQ", "FREE FOR LATER"); break;
@@ -869,6 +898,7 @@ static void save_hold(uint32_t now)     /* SAVE held 1.2 s: the factory's versio
     dsp_shape_busy = 1;
     factory(ses.slot, &P);
     dsp_shape_busy = 0;
+    move_patch_loaded();
     patch_label(ses.slot, t);
     app_say("FACTORY", t);
     ui.r_main = ui.r_foot = 1;
@@ -876,12 +906,15 @@ static void save_hold(uint32_t now)     /* SAVE held 1.2 s: the factory's versio
 
 static void lights(void)
 {
-    uint32_t b = 1u << PAGE_BTN[ui.page], dim = 1u << B_HOME | 1u << B_EDIT | 1u << B_ENV | 1u << B_GLO, k = 0;
+    uint32_t b = 1u << PAGE_BTN[ui.page], k = 0, mid = 0, dimk = 0;
+    uint32_t dim = 1u << B_HOME | 1u << B_EDIT | 1u << B_ENV | 1u << B_LFO | 1u << B_SEL | 1u << B_GLO;
     int32_t held = dv.held, key = held - 53 - 12 * ses.oct;
     if (dirty()) b |= 1u << B_SAVE;
     if (riff_want) b |= LED_PLAY_GREEN;
     if (held >= 0 && key >= 0 && key < NKEYS) k |= 1u << key;   /* the note sounding */
-    plat_lights(b | ui.btn, ui.keys | k, dim, 0, 1);
+    move_lights(&k, &mid, &dimk);        /* the black keys on the SHAPE and MOD pages */
+    plat_lights(b | ui.btn, ui.keys | k, dim, dimk & ~k, 1);
+    plat_lights_mid(0, mid & ~k);
 }
 
 /* ---------------------------------------------------------------------------------------------- drawing --- */
@@ -891,7 +924,11 @@ static void lights(void)
 #define FOOT_Y (MAIN_Y + MAIN_H)
 #define FOOT_H (240 - FOOT_Y)
 
-static uint16_t accent(void) { return ui.page == PG_OSCB ? UC_LAV : UC_TEAL; }
+static uint16_t accent(void)
+{
+    int g = page_g(ui.page);
+    return g >= 0 ? SRC_COL[g] : ui.page == PG_OSCB ? UC_LAV : UC_TEAL;
+}
 
 static int32_t text_c(int32_t cx, int32_t y, const felucca_font_t *f, const char *s, uint16_t c)
 {
@@ -1464,10 +1501,13 @@ static void draw_setup(uint16_t ac)
     text_r(230, 150, &FONT_T, "UNDERTOW " APP_VERSION, UC_LBL);
 }
 
+#include "move_ui.c"
+
 static int animated(void)                 /* the pages that move with the sound */
 {
     return ui.page == PG_PERFORM || ui.page == PG_TUNE || ui.page == PG_FILTER || ui.page == PG_SETUP ||
-           (ui.page == PG_AMP && dv.stage != ST_IDLE) || ui.page == PG_VOICE;
+           (ui.page == PG_AMP && dv.stage != ST_IDLE) || ui.page == PG_VOICE || page_g(ui.page) >= 0 ||
+           page_mod(ui.page);
 }
 
 static void draw_main(void)
@@ -1483,7 +1523,8 @@ static void draw_main(void)
     case PG_MIX: draw_mix(ac); break;
     case PG_AMP: draw_amp(ac); break;
     case PG_VOICE: draw_voice(ac); break;
-    default: draw_setup(ac); break;
+    case PG_SETUP: draw_setup(ac); break;
+    default: move_draw(); break;
     }
     cv_blit(0, MAIN_Y);
     ui.main_at = plat_ms();
@@ -1587,7 +1628,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "uni")) *got = (int)dv.uni_cap;
     else if (!strcmp(what, "peak")) *got = iround(dv.peak * 1000.0f);   /* the last block's, x 1000 */
     else if (!strcmp(what, "pitch")) *got = iround(dv.note * 100.0f);  /* the voice's pitch, MIDI x 100 */
-    else return 0;
+    else return move_expect(what, got);
     return 1;
 }
 #endif

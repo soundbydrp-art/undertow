@@ -198,7 +198,9 @@ static float out_gl = 1.0f, out_gr = 1.0f;   /* LEVEL and PAN's gains at the las
 #define DM(d) (1u << (d))
 
 /* S&H and DRIFT: new levels (a cycle, or a note, starts) */
-static void shape_roll(uint32_t g)
+static inline __attribute__((always_inline)) void shape_roll(uint32_t g)   /* (in the RAM render and gens_note: the
+                                                                         * device's flatten does not inline a function
+                                                                         * called from more than one place) */
 {
     shape_t *s = &play[g];
     uint32_t k, n = s->n, span = G_IS_LFO(g) ? 201u : 101u;
@@ -629,7 +631,7 @@ static blk_t K;
 #define STEP_DT ((float)SB / FS)          /* a step, in seconds */
 
 /* every step: the four shapes move on, the sources are read, the matrix sums into m (each destination's move) */
-static void mov_step(float f0, float note, float *m)
+static inline __attribute__((always_inline)) void mov_step(float f0, float note, float *m)
 {
     uint32_t g, r;
     for (g = 0; g < G_N; g++) {
