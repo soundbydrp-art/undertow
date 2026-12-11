@@ -22,3 +22,48 @@ TRI -2 OCT	triangle, two octaves down
 NOTHING: FIXED	nothing, fixed
 OSC A	oscillator A
 OSC B	oscillator B
+ENV 1	envelope 1
+ENV 2	envelope 2
+LFO 1	L F O 1
+LFO 2	L F O 2
+ENV 1 SHAPE	envelope 1 shape
+ENV 1 TIMING	envelope 1 timing
+ENV 2 SHAPE	envelope 2 shape
+ENV 2 TIMING	envelope 2 timing
+LFO 1 SHAPE	L F O 1 shape
+LFO 1 TIMING	L F O 1 timing
+LFO 2 SHAPE	L F O 2 shape
+LFO 2 TIMING	L F O 2 timing
+LFO 1 RATE	L F O 1 rate
+LFO 2 RATE	L F O 2 rate
+MOD	mod matrix
+MOD 2	mod matrix 2
+VEL	velocity
+PTS	points
+PT	point
+DEG	degrees
+X2 DOUBLE	times 2, double
+/2 HALF	half
+S&H	sample and hold
+1/32	a thirty-second
+1/16T	a sixteenth triplet
+1/16	a sixteenth
+1/8T	an eighth triplet
+1/16D	a dotted sixteenth
+1/8	an eighth
+1/4T	a quarter triplet
+1/8D	a dotted eighth
+1/4	a quarter
+1/2T	a half triplet
+1/4D	a dotted quarter
+1/2	a half
+1/2D	a dotted half
+X1/4	a quarter of the note
+X1/3	a third of the note
+X1/2	half the note
+X2/3	two thirds of the note
+X1	the note
+X3/2	one and a half times the note
+X2	twice the note
+X3	three times the note
+X4	four times the note
