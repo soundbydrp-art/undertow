@@ -15,7 +15,7 @@ licence = "GPL-3.0-only"
 credits = "Built on fm1-base by Charles Vestal (MPL-2.0) and felucca-bsp."
 # firmware.json, for firmware hubs (base/docs/FIRMWARE-JSON.md): the build writes it from these and the keys above
 author = "Andy (soundbydrp)"
-description = "A mono Reese bass synth for the FM-1. Two oscillators of up to eight unison voices each beat against each other, with a sub, noise, a saturating ladder filter and glide; every page draws what it controls. Built for sampling into an MPC."
+description = "A mono Reese bass synth for the FM-1. Two oscillators of up to eight unison voices each beat against each other, with a sub, noise, a saturating ladder filter and glide. Two envelopes and two LFOs you draw point by point move it through a mod matrix on the black keys; every page draws what it controls. Built for sampling into an MPC."
 tags = ["synth"]
 install = "https://soundbydrp-art.github.io/undertow/"
 site = "https://soundbydrp-art.github.io/undertow/"

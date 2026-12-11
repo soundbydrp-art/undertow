@@ -30,7 +30,7 @@ wait 1400
 shot setup.png
 key 7 up
 wait 300
-turn PRESET 5
+turn PRESET 7
 wait 50
 tap EDIT
 wait 1400
@@ -42,7 +42,7 @@ wait 1500
 shot perform-swarm.png
 key 0 up
 wait 300
-turn PRESET -1
+turn PRESET -2
 wait 50
 tap EDIT
 tap EDIT
@@ -53,3 +53,58 @@ key 7 down 110
 wait 1400
 shot mix-techstep.png
 key 7 up
+wait 300
+# the movement: TECHSTEP's ENV 1, a SWELL that holds at its top while the key is down
+tap ENV
+tap ENV
+wait 1400
+key 7 down 110
+wait 450
+shot env1-shape.png
+key 7 up
+wait 300
+tap ENV
+wait 1400
+key 7 down 110
+wait 700
+shot env1-timing.png
+key 7 up
+wait 300
+# WOBBLE: LFO 1, a sine at 1/8 on CUTOFF and DRIVE; the WHEEL on its rate (MOD 2)
+turn PRESET 1
+wait 50
+tap LFO
+tap LFO
+wait 1400
+key 7 down 110
+wait 640
+shot lfo1-timing.png
+tap SEL
+wait 1390
+shot mod.png
+tap SEL
+wait 30
+turn ALGO 5
+wait 1400
+shot mod2.png
+key 7 up
+wait 300
+# LFO 2: the stock TEETH, then twice as many with X2 DOUBLE (F#3), then a point picked and moved: YOURS
+tap LFO
+tap LFO
+tap LFO
+wait 30
+turn ALGO 4
+wait 1400
+shot lfo2-stock.png
+key 1 down 100
+wait 30
+key 1 up
+wait 30
+turn K1 9
+wait 30
+turn K3 -30
+wait 30
+turn K4 40
+wait 1400
+shot lfo2-yours.png

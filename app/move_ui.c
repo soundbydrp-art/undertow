@@ -519,6 +519,14 @@ static void move_lights(uint32_t *bright, uint32_t *mid, uint32_t *dim)
 #define SX0 12
 #define SW 216
 
+static void label_at(int32_t sx, int32_t y, const char *t, uint16_t col)   /* centred on sx, kept on the screen */
+{
+    int32_t w = text_w(&FONT_T, t), x = sx - w / 2;
+    if (x < 2) x = 2;
+    if (x + w > 238) x = 238 - w;
+    cv_text(x, y, &FONT_T, t, col);
+}
+
 static int32_t shape_y(float lv, int lfo, int32_t top, int32_t bot)
 {
     float f = lfo ? (lv + 100.0f) * 0.005f : lv * 0.01f;
@@ -596,7 +604,8 @@ static void draw_shape_page(uint32_t g)
     text_cat(t, " PTS");
     text_r(230, 6, &FONT_T, t, UC_LBL);
     draw_shape(g, &v, top, bot, 1);
-    if (P.g[g].stock) cv_text(SX0, bot + 2, &FONT_T, "EDIT IT AND IT BECOMES YOURS", UC_LBL);
+    if (P.g[g].stock) text_c(SX0 + SW / 2, bot + 2, &FONT_T, "EDIT IT AND IT BECOMES YOURS", UC_LBL);   /* (in
+                                          * the middle: clear of the first and last points' rings) */
     if (!lfo && v.hold && v.hold <= v.n) {   /* where SUSTAIN holds */
         int32_t sx = shape_x(v.p[v.hold - 1u].t), sy = shape_y(v.p[v.hold - 1u].lv, 0, top, bot);
         text_r(sx - 7, sy - 16 < top ? sy + 5 : sy - 16, &FONT_T, "S", col);   /* (left of the point's guide) */
@@ -653,7 +662,7 @@ static void draw_timing_page(uint32_t g)
         if (s->hold && s->hold <= v.n) {
             int32_t sx = shape_x(v.p[s->hold - 1u].t);
             vdash(sx, 44, 112, col);
-            text_c(sx, 32, &FONT_T, "HOLDS", col);
+            label_at(sx, 32, "HOLDS", col);
         }
     } else {
         if (s->mode == TM_SYNC) { text_cat(a, DIV_NAME[s->div % NDIV]); text_cat(b, "A CYCLE, TO THE TEMPO"); }
@@ -667,7 +676,7 @@ static void draw_timing_page(uint32_t g)
         if (s->trig != TR_FREE) {
             int32_t sx = shape_x((uint32_t)s->amt * SHP_T1 / 100u);
             vdash(sx, 44, 112, col);
-            text_c(sx, 32, &FONT_T, "STARTS", col);
+            label_at(sx, 32, "STARTS", col);
         }
     }
 }

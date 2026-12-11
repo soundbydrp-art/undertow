@@ -5,7 +5,7 @@
   "author": "Andy (soundbydrp)",
   "license": "GPL-3.0-only",
   "tagline": "a Reese bass, from classic to filthy",
-  "description": "A mono Reese bass synth for the FM-1. Two oscillators of up to eight unison voices each beat against each other, with a sub, noise, a saturating ladder filter and glide; every page draws what it controls. Built for sampling into an MPC.",
+  "description": "A mono Reese bass synth for the FM-1. Two oscillators of up to eight unison voices each beat against each other, with a sub, noise, a saturating ladder filter and glide. Two envelopes and two LFOs you draw point by point move it through a mod matrix on the black keys; every page draws what it controls. Built for sampling into an MPC.",
   "tags": ["synth"],
   "install": "https://soundbydrp-art.github.io/undertow/",
   "site": "https://soundbydrp-art.github.io/undertow/",

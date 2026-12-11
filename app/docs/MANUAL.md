@@ -2,12 +2,11 @@
 
 UNDERTOW turns the M-VAVE FM-1 into a mono Reese bass synth. Two oscillators, each a stack of up to eight unison
 voices, beat against each other; a sub and noise join them, a SOFT shaper and a filter shape them, and the AMP
-envelope plays them. Every page draws what it controls, so you can see the beat, the filter and the envelope move
-as you play.
+envelope plays them. Two envelopes and two LFOs that you draw yourself move it all, through a mod matrix on the black
+keys. Every page draws what it controls, so you can see the beat, the filter and the shapes move as you play.
 
-This is the first build, **0.1 (phase 1: the voice)**. The mod matrix on the black keys, the drawn envelopes and
-LFOs, the other shapers and filters, the effects, samples and PRINT come in the next builds; their knobs show a
-dash until then.
+This is the second build, **0.2 (phase 2: movement)**. The other shapers and filters, the warps, the effects,
+samples and PRINT come in the next builds; their knobs show a dash until then.
 
 ![PERFORM: ORIGIN's wave locked to the note, the beat ring at the top right, BEAT, DRIVE, CUTOFF and RES below](img/perform.png "PERFORM")
 
@@ -30,19 +29,22 @@ One rule runs the panel: **SELECT** picks the page, **ALGORITHM** picks the kind
 | Control | What it does |
 | --- | --- |
 | SELECT | Steps through every page in turn |
-| ALGORITHM | The page's kind: the filter type, the wave, the sub, the curve, the voice mode, the MIDI channel |
+| ALGORITHM | The page's kind: the filter type, the wave, the sub, the curve, a stock shape, the timing's mode, the destination |
 | PRESETS | The next or previous patch (unsaved changes to the patch you leave are dropped) |
 | K1–K4 | The four values in the footer. Turn slowly for single steps, quickly to move further |
 | HOME | PERFORM, then FILTER |
 | EDIT | OSC A, then OSC B, TUNE and MIX |
-| ENV | AMP |
+| ENV | AMP, then ENV 1 SHAPE, ENV 1 TIMING, ENV 2 SHAPE and ENV 2 TIMING |
+| LFO | LFO 1 SHAPE, then LFO 1 TIMING, LFO 2 SHAPE and LFO 2 TIMING |
+| SEL | MOD, then MOD 2 |
+| SEL, held, and a black key | MOD with that key's destination, from any page |
 | GLO | VOICE, then SETUP |
-| SAVE | Saves the patch and the settings. Lit while there's something to save |
+| SAVE | Saves the patch (with its shapes and matrix) and the settings. Lit while there's something to save |
 | SAVE, held | Brings back the factory version of the patch (not saved until you press SAVE) |
 | PLAY | Plays a two-bar bassline in the patch, round and round, until you press it again |
 | OCT− / OCT+ | Moves the keys by an octave, from three down to one up |
 
-The other buttons (SEL, LFO, FX, REC, ARP, SEQ) say what they'll do and that it's coming.
+The other buttons (FX, REC, ARP, SEQ) say what they'll do and that it's coming.
 
 ## Playing
 
@@ -52,7 +54,13 @@ G3: the range where a Reese lives. The key of the note sounding stays lit.
 One note sounds at a time. Hold a note and play another: the new one takes over, and letting it go returns to the
 one still held.
 
-## The pages
+The bottom 20 keys (F1 to C3 at the starting octave) also sense how hard you lean on them: that's **PRESS**, a
+source for the mod matrix. The top seven play with velocity but no pressure.
+
+On the SHAPE and MOD pages the black keys turn into tools and shortcuts instead of notes; the white keys still
+play, so you can hear what you're drawing.
+
+## The voice
 
 ### PERFORM (HOME)
 
@@ -70,7 +78,7 @@ warm saturation; at 0 the shaper is off.
 
 ![FILTER: the LP24's response with its cutoff marked](img/filter.png "FILTER")
 
-The filter's response, at the cutoff the voice has right now.
+The filter's response, at the cutoff the voice has right now: watch it move when something modulates CUTOFF.
 
 | ALGORITHM | K1 | K2 | K3 | K4 |
 | --- | --- | --- | --- | --- |
@@ -161,48 +169,203 @@ every time, for punch and for sampling) or RANDOM. **VELOCITY** sets how much a 
 
 What the FM-1 is doing: **CPU** is the audio's load, **VOICE** the voice's own share (average and peak), and
 **DROPOUTS** counts the times the audio ran late. If the FM-1 runs short of time, UNDERTOW drops unison voices to
-keep the sound going, and **UNISON** shows how many it allows.
+keep the sound going, gives them back once there's room again, and **UNISON** shows how many it allows.
 
 | ALGORITHM | K1 | K2 | K3 | K4 |
 | --- | --- | --- | --- | --- |
-| MIDI IN: ANY, or CH 1–16 | CLOCK (later) | BPM | PRESSURE (later) | TUNE |
+| MIDI IN: ANY, or CH 1–16 | CLOCK (later) | BPM | PRESSURE | TUNE |
 
-**BPM** sets the bassline's tempo (PLAY). **TUNE** moves the whole instrument by up to 50 cents.
+**BPM** sets the tempo for the bassline (PLAY) and for anything set to SYNC. **PRESSURE** sets how hard you have to
+lean on a key for full PRESS: up to +5 for less effort, down to −5 for more. **TUNE** moves the whole instrument by
+up to 50 cents.
+
+## Movement
+
+Eight sources can move the voice: the four shapes you draw (**ENV 1**, **ENV 2**, **LFO 1** and **LFO 2**) and
+four you play (**VEL**, **PRESS**, **WHEEL** and **KEY**). Each of the voice's destinations takes all eight at once,
+each with its own depth, so there are no slots to run out of.
+
+The envelopes run from 0 up to their peak and back; the LFOs swing either side of the middle. A shape is up to 32
+points joined by lines, and each line can curve.
+
+### ENV 1 SHAPE, ENV 2 SHAPE, LFO 1 SHAPE and LFO 2 SHAPE (ENV and LFO)
+
+![ENV 1 SHAPE: TECHSTEP's SWELL, with the point picked ringed and the place it holds marked S](img/env1-shape.png "ENV 1 SHAPE")
+
+The shape, with a line riding it while it plays. The point the knobs work on is ringed, with its time and level
+beside it.
+
+| ALGORITHM | K1 | K2 | K3 | K4 |
+| --- | --- | --- | --- | --- |
+| The stock shapes, YOURS first | POINT | TIME | LEVEL | CURVE |
+
+- **POINT** picks a point, or the **+** between two. Turn TIME, LEVEL or CURVE on a + and a new point appears
+  there.
+- **TIME** moves the point between its neighbours. The first and last stay at the ends.
+- **LEVEL** sets its height.
+- **CURVE** bends the line into the point: up for a snap (fast at first, then easing in), down for a swell (slow
+  at first, then rushing in).
+
+**ALGORITHM** plays a stock shape instead: ADSR, PLUCK, SWELL, RISE, FALL, CURVE RISE, CURVE FALL, SAW UP, SAW
+DOWN, TRIANGLE, SINE, SQUARE, PULSE, TEETH, STAIRS UP, STAIRS DOWN, BOUNCE, GATE, DOUBLE HIT, S&H and DRIFT. While
+one plays, your own shape (YOURS) shows faintly behind it, kept. Edit the stock shape and it becomes YOURS, ready to
+take further. S&H and DRIFT play new random levels every time round.
+
+![LFO 2 SHAPE: the stock TEETH, with YOURS faintly behind](img/lfo2-stock.png "A stock shape")
+
+The black keys are the shape's tools:
+
+| Key | Tool | What it does |
+| --- | --- | --- |
+| F#3 | X2 DOUBLE | The shape twice over in the same time |
+| G#3 | /2 HALF | Its first half, stretched over the whole time |
+| A#3 | DELETE | Takes out the point picked (any but the first and last) |
+| C#4 | MIRROR | The shape backwards |
+| D#4 | FLIP | The shape upside down |
+| F#4 | SNAP | A grid for TIME: off, then quarters, eighths, sixteenths and thirty-seconds of the shape (lit while on) |
+| G#4 | RANDOM | New random levels for every point |
+| A#4 | SMOOTH | Turns every line into an S-curve, with a new point in the middle of each |
+| C#5 | COPY | Copies the shape |
+| D#5 | PASTE | Pastes it here: into another envelope or LFO, or into another patch |
+| F#5 | UNDO | Goes back a step, up to eight |
+
+Press X2 DOUBLE a few times on TEETH, pick a point and pull it about, and you have crazy teeth of your own.
+
+![LFO 2 SHAPE: TEETH doubled, then a point pulled down and curved: YOURS](img/lfo2-yours.png "YOURS")
+
+### ENV 1 TIMING and ENV 2 TIMING (ENV)
+
+![ENV 1 TIMING: TECHSTEP's swell, 654 ms long, holding at its top while the key is down](img/env1-timing.png "ENV 1 TIMING")
+
+| ALGORITHM | K1 | K2 | K3 | K4 |
+| --- | --- | --- | --- | --- |
+| MODE: MS, SYNC or KEY | LENGTH | TRIG | SUSTAIN | VELOCITY |
+
+- **MS**: LENGTH is a time, from 10 milliseconds to 20 seconds for the whole shape.
+- **SYNC**: LENGTH is a note value at the BPM, from 1/32 to 8 BARS.
+- **KEY**: LENGTH is as set at C2, and shorter up the keys, in step with the pitch.
+
+**TRIG** says what starts the envelope: **NOTE**, every note; **LEGATO**, only a note played with none held, so a
+slide carries on without starting it again; **LOOP**, round and round while a key is down. **SUSTAIN** picks a point
+for the envelope to wait at while the key is down (OFF: it runs straight through); when you let go, it runs on to
+the end. **VELOCITY** lets a softer note lower the envelope: at 0 every note gets all of it.
+
+### LFO 1 TIMING and LFO 2 TIMING (LFO)
+
+![LFO 1 TIMING: WOBBLE's sine at 1/8, starting from its bottom at each note](img/lfo1-timing.png "LFO 1 TIMING")
+
+| ALGORITHM | K1 | K2 | K3 | K4 |
+| --- | --- | --- | --- | --- |
+| MODE: HZ, SYNC or KEY | RATE | TRIG | FADE | PHASE |
+
+- **HZ**: RATE is cycles a second, from 0.02 to 40.
+- **SYNC**: RATE is a note value at the BPM for each cycle, from 1/32 to 8 BARS.
+- **KEY**: RATE is a multiple of the note's own frequency, from X1/4 to X4: up at audio rate, for growl and FM-like
+  tones.
+
+**TRIG**: **FREE** runs on across notes; **NOTE** starts it at PHASE with every note; **ONCE** plays one cycle from
+PHASE at each note, then holds at its end. **FADE** brings the LFO in gradually after a note starts, over up to 10
+seconds (OFF: at once). **PHASE** is where NOTE and ONCE start in the cycle, marked STARTS on the shape.
+
+### MOD and MOD 2 (SEL)
+
+![MOD: WOBBLE's CUTOFF, moved by LFO 1 at +60](img/mod.png "MOD")
+
+One destination at a time, with how far each source moves it. MOD has the shapes, MOD 2 the sources you play.
+
+| Page | ALGORITHM | K1 | K2 | K3 | K4 |
+| --- | --- | --- | --- | --- | --- |
+| MOD | The destination | ENV 1 | ENV 2 | LFO 1 | LFO 2 |
+| MOD 2 | The destination | VEL | PRESS | WHEEL | KEY |
+
+Each knob sets a depth from −100 to +100. Small depths are fine and big ones go a long way: +50 moves a quarter as
+far as +100. A knob stops at 0 for a moment as you pass, so you can clear a route by feel. Each bar shows its depth,
+with a tick for where the source has it right now.
+
+The black keys jump to the destinations used most, and **ALGORITHM** steps through all of them. On the MOD pages
+the key for the destination picked is lit, and the keys whose destinations something moves glow, brighter while
+they move. Hold **SEL** and press a black key on any page to go straight there.
+
+| Key | Destination | Key | Destination |
+| --- | --- | --- | --- |
+| F#3 | PITCH | G#4 | SHAPE (later) |
+| G#3 | BEAT | A#4 | CUTOFF |
+| A#3 | DETUNE | C#5 | RES |
+| C#4 | WARP (later) | D#5 | MORPH (later) |
+| D#4 | A - B | F#5 | LEVEL |
+| F#4 | DRIVE | | |
+
+Every destination, with what +100 does:
+
+| Group | Destination | At +100 |
+| --- | --- | --- |
+| PITCH | PITCH, PITCH A, PITCH B | Up two octaves: the whole voice with its sub, oscillator A, or oscillator B |
+| OSCILLATORS | BEAT, DETUNE, WIDTH | The knob's whole range |
+| MIX | A - B, SUB, NOISE | The knob's whole range |
+| SHAPER | DRIVE | The knob's whole range |
+| FILTER | CUTOFF | Up ten octaves |
+| FILTER | RES | The knob's whole range |
+| OUTPUT | LEVEL | Twice as loud; −100 silent |
+| OUTPUT | PAN | Hard right; −100 hard left |
+| LFOS | LFO 1 RATE, LFO 2 RATE | Sixteen times as fast; −100 sixteen times as slow |
+
+A negative depth moves the other way. WAVE A, WAVE B, WARP, WARP A, WARP B, SHAPE, SHAPER MIX, MORPH, DIRT, PHASER,
+SQUASH and REVERB are in the list already and say IN A LATER BUILD; they come with the next builds.
+
+![MOD 2: WOBBLE's LFO 1 RATE, with the mod wheel on it at +50](img/mod2.png "MOD 2")
+
+### The sources you play
+
+- **VEL**: how hard the note was played, from the FM-1's keys or MIDI.
+- **PRESS**: how hard you lean on the key that's sounding (SETUP's PRESSURE sets how much it takes), or aftertouch
+  from MIDI, whichever is more.
+- **WHEEL**: the mod wheel, MIDI CC1.
+- **KEY**: the note played. It's 0 at C2, full four octaves up and full negative four octaves down.
 
 ## Patches
 
-Six factory patches run from clean to dirty as you turn PRESETS:
+Eight factory patches run from clean to filthy as you turn PRESETS:
 
 1. **ORIGIN**: two saws 7 cents apart into a low, round LP24. The 1988 Reese.
 2. **WAREHOUSE**: a wider beat, a little unison, wider.
-3. **JUNGLE**: a FIXED beat, LEGATO with a short glide, a touch of drive.
-4. **SUB PRESSURE**: a clean sine sub under a thin, band-passed Reese. Made for sampling.
-5. **TECHSTEP**: the SOFT shaper into a darker LP24, with a sub through it all.
-6. **SWARM**: eight unison voices on each oscillator, wide open.
+3. **JUNGLE**: a FIXED beat, LEGATO with a short glide, a touch of drive. ENV 1 opens the filter at each note and
+   lets it close in a tenth of a second; a harder note opens it further.
+4. **SUB PRESSURE**: a clean sine sub under a thin, band-passed Reese. Made for sampling. Lean on the key and the
+   band sweeps up.
+5. **808 REESE**: a clean sine sub under a thin Reese, and the whole voice drops seven semitones into each note
+   (ENV 2 on PITCH). Play a note while another is held and it slides there instead, with no drop.
+6. **TECHSTEP**: the SOFT shaper into a darker LP24, with a sub through it all. ENV 1 swells the filter open over
+   two thirds of a second and holds it there while the key is down.
+7. **WOBBLE**: LFO 1, a sine at 1/8 of the BPM, wobbles CUTOFF and DRIVE, starting from the bottom at each note.
+   Push the mod wheel up and it wobbles twice as fast.
+8. **SWARM**: eight unison voices on each oscillator, wide open.
 
-Change anything and press **SAVE** to keep it in that patch. Hold SAVE for a second to bring back the factory
-version; it isn't saved until you press SAVE again, so turning PRESETS away and back brings your saved one back.
-SAVE also keeps the octave, the MIDI channel, BPM, TUNE and the patch you're on for the next time you switch on.
+Change anything and press **SAVE** to keep it in that patch, with its shapes and matrix. Hold SAVE for a second to
+bring back the factory version; it isn't saved until you press SAVE again, so turning PRESETS away and back brings
+your saved one back. SAVE also keeps the octave, the MIDI channel, BPM, PRESSURE, TUNE and the patch you're on for
+the next time you switch on.
+
+Patches you saved in 0.1 come across as they were, with no movement; a patch you never saved plays the new factory
+version.
 
 ## MIDI
 
-UNDERTOW plays from MIDI on USB and the TRS jack: notes, pitch bend, the sustain pedal (CC64) and all notes off
-(CC120, CC123), on any channel or on the one set on SETUP. Its own keys go out over USB, on that channel (or
-channel 1).
+UNDERTOW plays from MIDI on USB and the TRS jack: notes, pitch bend, the mod wheel (CC1, as WHEEL), aftertouch
+(channel or the sounding note's, as PRESS), the sustain pedal (CC64) and all notes off (CC120, CC123), on any channel
+or on the one set on SETUP. Its own keys go out over USB, on that channel (or channel 1).
 
 ## Sampling into an MPC
 
 For clean samples, pick **RESET** on VOICE (every note starts the same), **SUB PATH CLEAN** for the low end, and
-leave the beat slow (THE KEY, a low BEAT) so a short sample loops without a jump in its movement. Over USB the FM-1
-is also an audio interface, so you can record it straight into a computer. PRINT, which plays evenly spaced notes
-ready to chop, comes in a later build.
+leave the beat slow (THE KEY, a low BEAT) so a short sample loops without a jump in its movement. Set the LFOs' TRIG
+to **NOTE** so every sampled note moves the same way; FREE drifts from note to note. Over USB the FM-1 is also an
+audio interface, so you can record it straight into a computer. PRINT, which plays evenly spaced notes ready to
+chop, comes in a later build.
 
 ## Coming next
 
-- **Movement**: ENV 1, ENV 2, LFO 1 and LFO 2 drawn point by point; the mod matrix on the black keys; velocity,
-  pressure, the mod wheel and the key as sources.
-- **Filth**: the warps, the eight shaping algorithms, NOTCH, COMB and FORMANT, and DIRT, PHASER, CHORUS, SQUASH,
-  EQ and REVERB.
+- **Filth**: the eight warps, the eight shaping algorithms, NOTCH, COMB and FORMANT, and DIRT, PHASER, CHORUS,
+  SQUASH, EQ and REVERB, with the patches that need them.
 - **Samples and PRINT**: maths waves, single cycles, wavetables and samples as oscillators; PRINT for the MPC.
 
 UNDERTOW is built on fm1-base by Charles Vestal and felucca-bsp, from Felucca by Leo Kuroshita, Hügelton
