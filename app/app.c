@@ -251,6 +251,7 @@ static inline float soft_limit(float x)
 
 static float bl[APP_BLOCK], br[APP_BLOCK], gain_now;
 static volatile uint32_t load_avg_q8, load_peak_q8;   /* the voice's share of a block's time, % x 256 */
+static void guard_block(void);
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
@@ -272,6 +273,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     q = us * 25600u / (n * 1000000u / 44100u);   /* % x 256 of the block's time */
     load_avg_q8 = (load_avg_q8 * 15u + q) / 16u;
     load_peak_q8 = q > load_peak_q8 ? q : load_peak_q8 - (load_peak_q8 >> 9);
+    guard_block();
 }
 
 void app_panic(void)
@@ -280,11 +282,40 @@ void app_panic(void)
     dsp_panic();
 }
 
+/* The CPU guard. A block that took over 90 % of its time (app_overload, from the base) costs a unison voice per
+ * oscillator at once. One comes back after a quiet spell: GUARD_CALM blocks (2 s) with no overload while the voice
+ * takes under 55 % of the time. An overload soon after a voice came back doubles the next wait (up to a minute), so a
+ * one-off spike (a flash write, say) costs a voice only for a moment, and a patch that really is too heavy cannot
+ * swap voices in and out often. A patch change gives every voice back (load_patch) */
+#define GUARD_CALM 689u                  /* 2 s of 128-sample blocks */
 static volatile uint32_t sheds;
+static uint32_t calm_blocks, since_back = 0xFFFFFFFFu, calm_need = GUARD_CALM;
+
+static void guard_block(void)            /* each block, after it is measured */
+{
+    if (calm_blocks < 0xFFFFFFFFu) calm_blocks++;
+    if (since_back < 0xFFFFFFFFu) since_back++;
+    if (dv.uni_cap < DSP_NUNI && calm_blocks >= calm_need && load_avg_q8 < 55u * 256u) {
+        dsp_unshed_one();
+        calm_blocks = 0u;
+        since_back = 0u;
+    }
+}
+
 void app_overload(void)                  /* a block took over 90 % of its time: one unison voice fewer */
 {
     dsp_shed();
     sheds = sheds + 1u;
+    if (since_back < calm_need && calm_need < GUARD_CALM * 32u) calm_need *= 2u;   /* (soon after one came back) */
+    calm_blocks = 0u;
+}
+
+static void guard_reset(void)            /* a patch change: every voice back, the wait as at first */
+{
+    dsp_unshed();
+    calm_blocks = 0u;
+    since_back = 0xFFFFFFFFu;
+    calm_need = GUARD_CALM;
 }
 
 /* ---------------------------------------------------------------------------------------------- the UI --- */
@@ -657,7 +688,7 @@ static void load_patch(int32_t i)
     i = (i % (int32_t)NPATCH + (int32_t)NPATCH) % (int32_t)NPATCH;
     ses.slot = (uint8_t)i;
     P = *stored((uint32_t)i);
-    dsp_unshed();
+    guard_reset();
     ui.r_head = ui.r_main = ui.r_foot = 1;
     patch_label((uint32_t)i, t);
     app_say(t, "");
@@ -1420,6 +1451,19 @@ void app_frame(void)
 }
 
 #ifdef PLAT_HOST
+/* the simulator's own commands: "overload N" does what the base does after N blocks over 90 % (the guard's tests) */
+int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d)
+{
+    int n = 0;
+    (void)b;
+    (void)c;
+    (void)d;
+    if (strcmp(cmd, "overload")) return 0;
+    while (*a >= '0' && *a <= '9') n = n * 10 + (*a++ - '0');
+    while (n-- > 0) app_overload();
+    return 1;
+}
+
 int app_expect(const char *what, int *got)
 {
     if (!strcmp(what, "page")) *got = ui.page;

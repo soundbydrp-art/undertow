@@ -30,3 +30,5 @@ void app_say(const char *a, const char *b);   /* a short message on the screen a
 /* the host simulator's checks (host/plat_host.c "expect"): see app_expect in app.c */
 #define APP_HOST_EXPECT
 int app_expect(const char *what, int *got);
+#define APP_HOST_CMD                     /* (its own commands: "overload N") */
+int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d);

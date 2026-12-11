@@ -60,6 +60,7 @@ void dsp_render(float *l, float *r, uint32_t n);   /* n a multiple of 8 */
 void dsp_panic(void);
 void dsp_shed(void);                     /* one unison voice fewer per oscillator (down to 2): the CPU guard */
 void dsp_unshed(void);                   /* all 8 allowed again */
+void dsp_unshed_one(void);               /* one voice per oscillator back (up to 8) */
 
 /* for the screen */
 const int16_t *dsp_table(uint32_t wave, float hz, uint32_t *len, float *scale);   /* the table a wave plays at hz:

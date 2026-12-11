@@ -264,6 +264,7 @@ void dsp_bend(float amount) { bend_st = fm_clampf(amount, -1.0f, 1.0f); }
 void dsp_tune(float cents) { tune_ct = cents; }
 void dsp_shed(void) { if (uni_cap > 2u) uni_cap--; }
 void dsp_unshed(void) { uni_cap = DSP_NUNI; }   /* (the layouts see the cap in their key: worked out again) */
+void dsp_unshed_one(void) { if (uni_cap < DSP_NUNI) uni_cap++; }
 
 void dsp_panic(void)
 {

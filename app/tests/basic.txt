@@ -244,3 +244,24 @@ said PLAY BASSLINE
 tap PLAY
 wait 30
 said STOP
+# the CPU guard: an overload costs a unison voice at once; one comes back after 2 s with none; an overload soon
+# after a voice came back doubles the next wait; a patch change gives every voice back
+overload 3
+wait 20
+expect uni 5
+wait 2100
+expect uni 6
+wait 2100
+expect uni 7
+overload 1
+wait 20
+expect uni 6
+wait 2100
+expect uni 6
+wait 2100
+expect uni 7
+turn PRESET 1
+wait 30
+expect uni 8
+turn PRESET -1
+wait 30
