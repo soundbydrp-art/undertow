@@ -1,8 +1,8 @@
 # UNDERTOW — handoff
 
 Paste this into a new session to resume. Last updated 2026-12-12 (phase 3 has begun with room: the render runs in
-passes and the second core takes half the voices and the right channel; 0.2.1-beta is ready for Andy to publish and
-read the CPU again; then the warps).
+passes and the second core takes about half the voices and the right channel; 0.2.1-beta measured on Andy's FM-1,
+0.2.2-beta, balanced, ready for him to publish; then the warps).
 
 ## What it is
 Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
@@ -26,10 +26,15 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   attested and published it, then site.yml (run 48900625699, commit 68c3f1f) remade docs/ with its installer.
   undertow-0.2-beta.fwsc 616,816 B, identity FM-1_74000200, sha256 00d962a2...97ff96 (matches SHA256SUMS and the
   site's copy, docs/firmware/). Installed on Andy's FM-1 by 12 Dec, 03:07.
-- 0.2.1-beta: not published yet. Everything is on main (225116d): the two-core render, the manual's CORES, the
-  0.2.1-beta emulator in docs/emu. Andy publishes it from the prefilled form:
-  https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.1-beta&target=main&title=UNDERTOW+0.2.1-beta&prerelease=1
-  (identity FM-1_74000201 expected). Then ask for SETUP's CPU with ORIGIN, WOBBLE and SWARM, and CORES.
+- 0.2.1-beta (12 Dec, 08:50 UTC): the two-core render. Run 48954216814 built, tested, attested and published it;
+  site.yml run 48954418354 (commit e40cb8f) remade docs/. undertow-0.2.1-beta.fwsc 616,816 B, identity FM-1_74000201,
+  sha256 43fda418...99e995f8 (matches SHA256SUMS and docs/firmware/). On Andy's FM-1 by 09:44.
+- 0.2.2-beta: not published yet. Everything is on main: the balanced split, SETUP's WAITS, the 0.2.2-beta emulator.
+  Andy publishes it from
+  https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.2-beta&target=main&title=UNDERTOW+0.2.2-beta&prerelease=1
+  (identity FM-1_74000202 expected). Then ask for SETUP's CPU and WAITS with ORIGIN, WOBBLE and SWARM.
+- Pull before pushing after a release: site.yml pushes its own commit to main (a push from here is refused as not a
+  fast-forward until rebased).
 
 ## Layout
 - `app/dsp.c`, `app/dsp.h` — the voice and the movement's render (o2 unit). `app/mod.h`, `app/mod.c` — the
@@ -130,9 +135,20 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   with noise, the guard, wheel, pressure, glide, PITCH, LEVEL, PAN) byte for byte against 0.2's build, and cores.c.
   On the host the passes are a little faster than 0.2's loop on one core.
 - fm1.toml cpu2 = true, cpu2_fallback = true; app_init: two_cores = plat_cpu2_set(1) == 0, dsp_cores(two_cores).
-  SETUP's CORES row: 2, or 1 with plat_cpu2_gave_up's reason (2ND MISREAD, LATE, BARRED, FAULTED, SILENT).
-- Expected on the FM-1, if the memory keeps up with both cores at once: SWARM ~38 % to the mid-20s, WOBBLE 32 % to
-  the high teens, ORIGIN about the same (mono, 1+1: the second core takes one voice of each). Not measured yet.
+  SETUP's CORES row: 2 with WAITS (the first core's waits for the second, % of the block's time, ~0.2 s average:
+  plat_ticks24 around plat_cpu2_wait in passes), or 1 with plat_cpu2_gave_up's reason (2ND MISREAD, LATE, BARRED,
+  FAULTED, SILENT).
+- Measured on 0.2.1 (Andy, 12 Dec): SWARM 27 % (0.2: 38-40), WOBBLE 23 % (32), ORIGIN 18 % (13). 0.2.1 gave the
+  second core voices [n/2, n): with one voice each, both of ORIGIN's voices went to it while the first core waited.
+  A model that fits SWARM and WOBBLE: the second core ~1.27x slower at the same work (contention on the shared
+  memory: the oscillator loop is memory-bound); ORIGIN's extra ~5 % (~145 us a block) fits a core that spins in
+  plat_cpu2_wait (csync and a timer read in a loop) slowing the one working, or the second core slow at it alone.
+- Since 0.2.2 (d6845fc): the second core takes [UPPER(o), n), UPPER = (n+1)/2, so the first keeps an odd voice, and
+  with one voice each (UPPER == n for both) no job is handed over: ORIGIN should be back at ~13 % if the second
+  core's idle loop doesn't slow the first; WOBBLE (3+3) ~21 %; SWARM unchanged. If ORIGIN stays at ~18 % with no job,
+  the idle second core's polling (base's fm1_cpu1_main: a load and a csync in a loop) costs the first core: ask
+  upstream (fm1-base / felucca-bsp) about a pause in that loop. Device build of d6845fc (run 48959744875): image
+  169,256 B, .ram_text 16,812 B, RAM 57,964 B, no calls out of the passes.
 
 ## Readings from Andy's FM-1 (SETUP's CPU)
 - 0.1: ORIGIN 28 %, SWARM 54 %. 0.1.1: ORIGIN 13 %, his SWARM (8+8, lots of detune) 36 %. 0.1.2 after a patch
