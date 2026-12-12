@@ -171,6 +171,11 @@ What the FM-1 is doing: **CPU** is the audio's load, **VOICE** the voice's own s
 **DROPOUTS** counts the times the audio ran late. If the FM-1 runs short of time, UNDERTOW drops unison voices to
 keep the sound going, gives them back once there's room again, and **UNISON** shows how many it allows.
 
+**CORES** is 2 while the FM-1's second core shares the work: it plays half of each oscillator's unison voices and
+the right channel's shaper and filter. Some FM-1s misread memory on their second core; if yours does, UNDERTOW
+carries on with one, sounding the same, and CORES says 1 with the reason (2ND MISREAD, for instance) until you switch
+it off.
+
 | ALGORITHM | K1 | K2 | K3 | K4 |
 | --- | --- | --- | --- | --- |
 | MIDI IN: ANY, or CH 1–16 | CLOCK (later) | BPM | PRESSURE | TUNE |
