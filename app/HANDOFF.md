@@ -33,7 +33,11 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   run 48960722987 (23dea9b). undertow-0.2.2-beta.fwsc sha256 7068f014...990378e45 (matches docs/firmware/), identity
   FM-1_74000202. Andy's message with "origin stayed the same, as did swarm, and wobble dropped to 22" came at 09:59,
   before 0.2.2 was live (published 10:00:12): most likely still 0.2.1's numbers (asked him to check SETUP's version).
-- 0.2.3-beta: not published yet (main, d8bc538 and the docs after it): SETUP's K1 is CORES (1 stops the second core
+- The install page is always https://soundbydrp-art.github.io/undertow/install/ (the newest release, a few minutes
+  after publishing). Since 838c030 it heads the README, and release.yml's prepare job opens every release's notes
+  with it. From a session, editing a release and the repo's settings (its About link) are refused (403): Andy can
+  set About > Website himself.
+- 0.2.3-beta (published 12 Dec, 10:20 UTC; the site c48c51b offers FM-1_74000203): SETUP's K1 is CORES (1 stops the second core
   at once: plat_cpu2_set(0), dsp_cores(0); 2 starts it at the next start; the session's cores byte, 0.2's 0 read as
   2; SAVE keeps it). Link:
   https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.3-beta&target=main&title=UNDERTOW+0.2.3-beta&prerelease=1
