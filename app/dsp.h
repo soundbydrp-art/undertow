@@ -53,6 +53,7 @@ typedef struct {
     float mod[D_N];                      /* how far each destination is moved now (the matrix's sum) */
     float gx[G_N];                       /* where each shape is, 0..1 (the playheads) */
     uint32_t moved;                      /* bit d: destination d has a route */
+    float wait_pct;                      /* the first core's waits for the second, % of a block's time (averaged) */
 } dsp_view_t;
 
 extern patch_t P;
@@ -75,8 +76,9 @@ void dsp_panic(void);
 void dsp_shed(void);                     /* one unison voice fewer per oscillator (down to 2): the CPU guard */
 void dsp_unshed(void);                   /* all 8 allowed again */
 void dsp_unshed_one(void);               /* one voice per oscillator back (up to 8) */
-void dsp_cores(int two);                 /* 1: the second core takes half of each oscillator's voices and the right
-                                          * channel's chain (app_init, once plat_cpu2_set says it runs) */
+void dsp_cores(int two);                 /* 1: the second core takes the lower half of each oscillator's voices (the
+                                          * first keeps the odd one) and the right channel's chain (app_init, once
+                                          * plat_cpu2_set says it runs) */
 
 /* for the screen */
 const int16_t *dsp_table(uint32_t wave, float hz, uint32_t *len, float *scale);   /* the table a wave plays at hz:

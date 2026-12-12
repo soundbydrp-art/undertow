@@ -683,7 +683,9 @@ static inline __attribute__((always_inline)) void mov_step(float f0, float note,
  * 1. control (the first core): each step's pitch and movement, the oscillators' increments and gains, the filter's
  *    coefficients, the THRU sub and the noise (their random numbers drawn in the order 0.2 drew them);
  * 2. the oscillators: each voice over the whole block into its core's integer buses. The second core takes the upper
- *    half of each oscillator's voices, so an A voice and its B partner stay together (for the FM and RM warps);
+ *    half of each oscillator's voices, rounded down: the first keeps an odd one (the second is slower at it, and a
+ *    core waiting for the other slows it further: Andy's FM-1, 0.2.1), and with one voice each, both. An A voice
+ *    and its B partner stay together (for the FM and RM warps);
  * 3. the chain, a channel at a time: the buses summed, the sub and the noise, SOFT, the filter, the half-band. The
  *    second core takes the right;
  * 4. the output (the first core): the amp, a CLEAN sub, LEVEL and PAN, the scope.
@@ -816,7 +818,10 @@ PLAT_RAM_CODE __attribute__((flatten)) static void ctl_pass(uint32_t n)
     }
 }
 
-/* 2. core c's oscillators over the block: of each oscillator, voices [n/2, n) on the second core, the rest on the
+/* the first voice of oscillator o the second core takes: the upper half, rounded down (n: none of one) */
+#define UPPER(o) ((osc[o].n + 1u) / 2u)
+
+/* 2. core c's oscillators over the block: of each oscillator, voices [UPPER, n) on the second core, the rest on the
  * first (a job for plat_cpu2_run: its own buses and its own voices' phases, nothing else written) */
 PLAT_RAM_CODE __attribute__((flatten)) static void osc_pass(uint32_t c)
 {
@@ -827,7 +832,7 @@ PLAT_RAM_CODE __attribute__((flatten)) static void osc_pass(uint32_t c)
         for (j = 0; j < ns * 16u; j++) br[j] = 0;
     for (o = 0; o < 2u; o++) {
         osc_t *q = &osc[o];
-        uint32_t v0 = c ? q->n / 2u : 0u, v1 = c ? q->n : q->n / 2u;
+        uint32_t v0 = c ? UPPER(o) : 0u, v1 = c ? q->n : UPPER(o);
         for (v = v0; v < v1; v++) {
             uint32_t ph = q->ph[v];
             for (sb = 0; sb < ns; sb++) {
@@ -970,25 +975,30 @@ static void passes(float *l, float *r, uint32_t n)
 {
     int on2 = 0;
 #if FM1B_CPU2
-    uint32_t keep[2][DSP_NUNI], o, v, j;
+    static float wait_avg;
+    uint32_t keep[2][DSP_NUNI], o, v, j, t0, waited = 0;
     lad_t lk;
     svf_t sk;
     float hk[HB_N - 1u + 16u];
 #endif
     PLAT_FAR(ctl_pass)(n);
 #if FM1B_CPU2
-    if (cores2 && plat_cpu2_on()) {
+    if (cores2 && plat_cpu2_on() && (UPPER(0) < osc[0].n || UPPER(1) < osc[1].n)) {   /* (one voice each: no job) */
         for (o = 0; o < 2u; o++)
-            for (v = osc[o].n / 2u; v < osc[o].n; v++) keep[o][v] = osc[o].ph[v];
+            for (v = UPPER(o); v < osc[o].n; v++) keep[o][v] = osc[o].ph[v];
         on2 = plat_cpu2_run(osc_pass, 1u);
     }
 #endif
     PLAT_FAR(osc_pass)(0u);
 #if FM1B_CPU2
-    if (on2 && plat_cpu2_wait() != 0) {  /* dropped: its voices' phases as they were */
-        for (o = 0; o < 2u; o++)
-            for (v = osc[o].n / 2u; v < osc[o].n; v++) osc[o].ph[v] = keep[o][v];
-        on2 = 0;
+    if (on2) {
+        t0 = plat_ticks24();
+        if (plat_cpu2_wait() != 0) {     /* dropped: its voices' phases as they were */
+            for (o = 0; o < 2u; o++)
+                for (v = UPPER(o); v < osc[o].n; v++) osc[o].ph[v] = keep[o][v];
+            on2 = 0;
+        }
+        waited += plat_ticks24() - t0;
     }
 #endif
     if (!on2) PLAT_FAR(osc_pass)(1u);
@@ -1005,16 +1015,24 @@ static void passes(float *l, float *r, uint32_t n)
 #endif
         PLAT_FAR(chain_pass)(0u);
 #if FM1B_CPU2
-        if (on2 && plat_cpu2_wait() != 0) {   /* dropped: the right's filter and half-band as they were */
-            lad[1] = lk;
-            svf[1] = sk;
-            for (j = 0; j < HB_N - 1u + 16u; j++) hb[1][j] = hk[j];
-            on2 = 0;
+        if (on2) {
+            t0 = plat_ticks24();
+            if (plat_cpu2_wait() != 0) { /* dropped: the right's filter and half-band as they were */
+                lad[1] = lk;
+                svf[1] = sk;
+                for (j = 0; j < HB_N - 1u + 16u; j++) hb[1][j] = hk[j];
+                on2 = 0;
+            }
+            waited += plat_ticks24() - t0;
         }
 #endif
         if (!on2) PLAT_FAR(chain_pass)(1u);
     }
     PLAT_FAR(out_pass)(l, r, n);
+#if FM1B_CPU2                            /* SETUP's WAITS: the share of the block's time spent waiting, over ~0.2 s */
+    wait_avg += ((float)waited * (100.0f * FS / (float)PLAT_TICKS_PER_US / 1e6f) / (float)n - wait_avg) * 0.015f;
+    dv.wait_pct = wait_avg;
+#endif
 }
 
 /* The voice. Mono when WIDTH is 0 (every unison voice in the middle, the sub and noise always are): one channel

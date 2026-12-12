@@ -1585,7 +1585,12 @@ static void draw_setup(uint16_t ac)
     why = (uint32_t)plat_cpu2_gave_up();   /* (why the second core is off: it misread, was late, ...) */
     t[0] = two ? '2' : '1';
     t[1] = 0;
-    if (!two && why && why < 6u) {
+    if (two) {                           /* (the first core's waits for the second: a share of the time it has) */
+        text_cat(t, "  WAITS ");
+        int_text((int32_t)(dv.wait_pct + 0.5f), b);
+        text_cat(t, b);
+        text_cat(t, "%");
+    } else if (why && why < 6u) {
         text_cat(t, "  ");
         text_cat(t, CORE_WHY[why]);
     }

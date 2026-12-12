@@ -8,7 +8,8 @@
  *
  * The patch: uneven unison (8 and 5 voices), stereo with WIDTH moving (and later mono, and the cross-fade back),
  * the sub THRU and noise (random numbers drawn in the render beside S&H's), drive moving, the four filter types, notes
- * held, slid and let go, and the CPU guard shedding voices and giving them back */
+ * held, slid and let go, the CPU guard shedding voices and giving them back, and one voice each (no job for the
+ * second core) and then two and one */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +37,7 @@ int plat_cpu2_wait(void)
     drop = 0;
     return -1;
 }
+uint32_t plat_ticks24(void) { return 0; }
 
 static uint64_t h = 1469598103934665603ull;   /* FNV-1a over every sample's bits */
 static float L[128], R[128];
@@ -127,6 +129,13 @@ int main(int argc, char **argv)
     blocks(40);
     dsp_note_off(31);
     blocks(60);
+    P.voices[0] = P.voices[1] = 1;       /* one voice each: all on the first core */
+    dsp_note_on(38, 90);
+    blocks(40);
+    P.voices[0] = 2;                     /* two and one: the second core takes A's second */
+    blocks(40);
+    dsp_note_off(38);
+    blocks(30);
     printf("%016llx\n", (unsigned long long)h);
     return 0;
 }
