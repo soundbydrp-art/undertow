@@ -1,8 +1,8 @@
 # UNDERTOW — handoff
 
 Paste this into a new session to resume. Last updated 2026-12-12 (phase 3 has begun with room: the render runs in
-passes and the second core takes about half the voices and the right channel; 0.2.1-beta measured on Andy's FM-1,
-0.2.2-beta, balanced, ready for him to publish; then the warps).
+passes and the second core takes about half the voices and the right channel; 0.2.1-beta measured on Andy's FM-1;
+0.2.2-beta released; 0.2.3-beta, with SETUP's CORES, ready for an A/B of ORIGIN's extra 5 %; then the warps).
 
 ## What it is
 Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
@@ -29,10 +29,18 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
 - 0.2.1-beta (12 Dec, 08:50 UTC): the two-core render. Run 48954216814 built, tested, attested and published it;
   site.yml run 48954418354 (commit e40cb8f) remade docs/. undertow-0.2.1-beta.fwsc 616,816 B, identity FM-1_74000201,
   sha256 43fda418...99e995f8 (matches SHA256SUMS and docs/firmware/). On Andy's FM-1 by 09:44.
-- 0.2.2-beta: not published yet. Everything is on main: the balanced split, SETUP's WAITS, the 0.2.2-beta emulator.
-  Andy publishes it from
-  https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.2-beta&target=main&title=UNDERTOW+0.2.2-beta&prerelease=1
-  (identity FM-1_74000202 expected). Then ask for SETUP's CPU and WAITS with ORIGIN, WOBBLE and SWARM.
+- 0.2.2-beta (12 Dec, 10:00 UTC): the balanced split, SETUP's WAITS. Run 48960503398 built and published it, site
+  run 48960722987 (23dea9b). undertow-0.2.2-beta.fwsc sha256 7068f014...990378e45 (matches docs/firmware/), identity
+  FM-1_74000202. Andy's message with "origin stayed the same, as did swarm, and wobble dropped to 22" came at 09:59,
+  before 0.2.2 was live (published 10:00:12): most likely still 0.2.1's numbers (asked him to check SETUP's version).
+- 0.2.3-beta: not published yet (main, d8bc538 and the docs after it): SETUP's K1 is CORES (1 stops the second core
+  at once: plat_cpu2_set(0), dsp_cores(0); 2 starts it at the next start; the session's cores byte, 0.2's 0 read as
+  2; SAVE keeps it). Link:
+  https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.3-beta&target=main&title=UNDERTOW+0.2.3-beta&prerelease=1
+  The A/B asked for: ORIGIN at CORES 2, then 1 (idle second core off); SWARM at 1 (what the second core is worth).
+  ORIGIN back to ~13 % at 1 = the idle second core slows the first (raise a pause in fm1_cpu1_main's loop
+  upstream); still 18 % = the passes cost more on the FM-1 (shrink their footprint: quarter blocks). CLOCK lost its
+  place on SETUP's K1 (it was a dash): it needs a home when it comes.
 - Pull before pushing after a release: site.yml pushes its own commit to main (a push from here is refused as not a
   fast-forward until rebased).
 
