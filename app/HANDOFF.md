@@ -1,7 +1,7 @@
 # UNDERTOW — handoff
 
-Paste this into a new session to resume. Last updated 2026-12-11, late (phase 2, MOVEMENT, is built and checked:
-0.2-beta is ready for Andy to publish; next: his readings on the FM-1, then phase 3, FILTH).
+Paste this into a new session to resume. Last updated 2026-12-12 (phase 2, MOVEMENT, released as 0.2-beta and on
+Andy's FM-1 with its CPU readings; next: phase 3, FILTH, starting with room on the second core).
 
 ## What it is
 Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
@@ -20,11 +20,11 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
 - 0.1-beta (6 Dec): phase 1, the voice. 0.1.1-beta (11 Dec, 02:49 UTC): the CPU work. 0.1.2-beta (11 Dec, 17:38):
   a new velocity glides in over 3 ms (ORIGIN clicked at note changes). All pre-releases; Andy has 0.1.2 on his FM-1
   and confirmed the click has gone.
-- 0.2-beta: not published yet. Everything for it is on main (457aec1 and before): the firmware, the manual, the
-  screenshots, the tour, and the 0.2-beta emulator in docs/emu. Andy publishes it from the prefilled form:
-  https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2-beta&target=main&title=UNDERTOW+0.2-beta&prerelease=1
-  Then release.yml builds, tests, signs and publishes it (identity FM-1_74000200 expected), and starts site.yml, which
-  remakes docs/ with the installer for 0.2-beta.
+- 0.2-beta (11 Dec, 23:46 UTC): phase 2, the movement, from 1107d6a. Andy published it from the prefilled form
+  (releases/new?tag=v0.2-beta&target=main&title=UNDERTOW+0.2-beta&prerelease=1); run 48900276592 built, tested,
+  attested and published it, then site.yml (run 48900625699, commit 68c3f1f) remade docs/ with its installer.
+  undertow-0.2-beta.fwsc 616,816 B, identity FM-1_74000200, sha256 00d962a2...97ff96 (matches SHA256SUMS and the
+  site's copy, docs/firmware/). Installed on Andy's FM-1 by 12 Dec, 03:07.
 
 ## Layout
 - `app/dsp.c`, `app/dsp.h` — the voice and the movement's render (o2 unit). `app/mod.h`, `app/mod.c` — the
@@ -101,14 +101,19 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   WHEEL on LFO 1 RATE +50: twice as fast); SWARM (no movement). Measured on the host's bassline: peaks -2.9 to -4.5
   dBFS, RMS -11 to -15 dB; 808's drop and slide, JUNGLE's pluck (+15 dB at 1-3 kHz at the attack), TECHSTEP's swell,
   WOBBLE's 5.7 Hz at 172 BPM and SUB PRESSURE's PRESS (centroid 670 Hz to 2.4 kHz) all checked.
-- Cost on the host: SWARM-like 16 voices 0.549 % of real time with no routes, 0.783 % with 10 routes (DETUNE and
-  WIDTH re-lay the unison every step: cubic ratios, cos/sin pans) and a KEY-rate LFO. On the FM-1 that could be
-  ~+15 % at worst for a heavy matrix on 16 voices; the guard sheds voices before the audio breaks. Ask Andy.
+- Cost: on the host a SWARM-like 16 voices took 0.549 % of real time with no routes and 0.783 % with 10 routes
+  (DETUNE and WIDTH re-lay the unison every step) and a KEY-rate LFO. On the FM-1 it is about 1 %: Andy's SWARM
+  reads 38-40 % with an LFO on DETUNE and WIDTH, up 1 % at the LFO's peak (38 % on 0.1.2). The host's per-step work
+  is a far bigger share of its time than on the FM-1, where the per-sample oscillator loop dominates.
 
 ## Readings from Andy's FM-1 (SETUP's CPU)
 - 0.1: ORIGIN 28 %, SWARM 54 %. 0.1.1: ORIGIN 13 %, his SWARM (8+8, lots of detune) 36 %. 0.1.2 after a patch
   reload: his SWARM 38 % at 8+8, 28 % at 8+1: ~1.4 % a unison voice. No dropouts. The guard gives voices back after
   2 s calm (since 0.2; before, only on a patch change).
+- 0.2 (12 Dec): his SWARM 38-40 % with an LFO on DETUNE and WIDTH (+1 % at the LFO's peak); WOBBLE 32 %. WOBBLE's
+  share, estimated: its 6 voices ~8 %, and ~22 % for a stereo LP24 chain: WIDTH above 0 runs SOFT, the ladder and
+  the half-band for both channels (ORIGIN is mono at 13 % with 2 voices; SWARM's chain, LP12, ~16 % in stereo).
+  So the ladder in stereo is the dearest part after the oscillators.
 
 ## The voice as built (dsp.c)
 - 88.2 kHz inside, steps of 16 samples (5.5 kHz control rate): pitch, glide, increments, tables and filter
@@ -157,14 +162,18 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   sample mono, 20.5 stereo (unrolled two samples a turn), SOFT 29 a sample (86 with fm_tanhf).
 
 ## Not done yet (next steps, in order)
-1. Andy publishes 0.2-beta (the link above), installs it and tries the movement. Ask for SETUP's CPU and VOICE with
-   WOBBLE, SWARM, and SWARM with LFOs on DETUNE and WIDTH; whether the SHAPE editor feels right by hand (K1's
-   points and +, the tools); and whether the black-key destination set suits him.
-2. Phase 3 (FILTH): the eight warps (WARP, AMOUNT on OSC A/B; WARP, WARP A/B destinations), the eight shaping
-   algorithms at 2x (SHAPE, SHAPER MIX), NOTCH, COMB and FORMANT (MORPH), then DIRT, PHASER, CHORUS, SQUASH, EQ and
-   REVERB, and the patches that need them (RAVE, GROWL, TALKER, METAL TUBE, SYNC TEAR, BITE, NEURO, FILTH; WAREHOUSE's
-   PHASER) with new PT_ numbers and their places in ORDER. CPU: measure before adding; osc B on the second core if
-   needed (base/docs/SECOND-CORE.md).
+1. Still to hear from Andy: whether the SHAPE editor feels right by hand (K1's points and +, the tools), and
+   whether the black-key destination set suits him.
+2. Phase 3 (FILTH), first making room: SWARM at 38-40 % and WOBBLE at 32 % before any warp, shaper or effect. The
+   design doc's plan: the second core takes oscillator B's voices or the FX (base/docs/SECOND-CORE.md: cpu2 = true,
+   cpu2_fallback = true, one job a block, back within 8 ms; some FM-1s misread memory on the second core, so the
+   voice must still run on one core, with the guard). Osc B: render_steps split into a control pass over the
+   block's 16 steps (mov_step, the destinations, increments, gains, filter coefficients), then the oscillators (A
+   here, B as the job, each into its own bus), then the chain. The FX: a job a block behind the voice (2.9 ms).
+   Measure one core against two on the FM-1, then the eight warps (WARP, AMOUNT on OSC A/B; the WARP, WARP A/B
+   destinations), the eight shaping algorithms at 2x (SHAPE, SHAPER MIX), NOTCH, COMB and FORMANT (MORPH), then
+   DIRT, PHASER, CHORUS, SQUASH, EQ and REVERB, and the patches that need them (RAVE, GROWL, TALKER, METAL TUBE,
+   SYNC TEAR, BITE, NEURO, FILTH; WAREHOUSE's PHASER) with new PT_ numbers and their places in ORDER.
 3. Phase 4 (SAMPLES AND PRINT), phase 5 (RELEASE), as the design doc's build plan says.
 4. Polish: changing the filter type while a note sounds jumps (the states reset): a few ms' crossfade. The
    emulator's screen-reader voice needs fm1-reader next to fm1-base (build.py copies it when found).
