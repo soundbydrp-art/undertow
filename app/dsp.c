@@ -106,7 +106,7 @@ static void tables_build(void)
     for (n = 0; n < DSP_SCOPE; n++) dsp_scope[n] = 0.0f;
 }
 
-static uint32_t level_for(float hz)
+static inline __attribute__((always_inline)) uint32_t level_for(float hz)   /* (RAM render and flash both) */
 {
     uint32_t L = 0;
     while (L < NLEV - 1u && hz > TTOP[L]) L++;
@@ -152,13 +152,11 @@ float dsp_res_q(uint32_t res) { return res_q_x((float)res / 100.0f); }   /* Q 0.
 
 /* ------------------------------------------------------------------------------------------- the voice --- */
 typedef struct {
-    uint32_t ph[DSP_NUNI], inc[DSP_NUNI];
+    uint32_t ph[DSP_NUNI];
     float ratio[DSP_NUNI], gl[DSP_NUNI], gr[DSP_NUNI];   /* the layout: each voice's detune and stereo place */
     float pos[DSP_NUNI], gn[DSP_NUNI];   /* and what they come from: its place -1..1, its level (BLEND, normed) */
-    int32_t ql[DSP_NUNI], qr[DSP_NUNI];  /* the step's gains, Q15: the place, A-B and the table's scale in them */
-    uint32_t n, sh, key;                 /* voices; the table's shift; the layout's knobs as last worked out */
+    uint32_t n, key;                     /* voices; the layout's knobs as last worked out */
     float rmax;                          /* the highest detune ratio (the table level follows it) */
-    const int16_t *t;
 } osc_t;
 static osc_t osc[2];
 
@@ -170,12 +168,18 @@ static float note_cur = 48.0f, note_tgt = 48.0f, bend_st, tune_ct;
 static int have_note, glide_on;
 static float vel_g = 1.0f, vel_t = 1.0f, env;   /* VELOCITY's level, gliding to its target; the AMP envelope */
 static uint32_t stage = ST_IDLE;
-static uint32_t sub_ph, sub_inc, rnd_s = 0x1234567u;
+static uint32_t sub_ph, rnd_s = 0x1234567u;
 static float ph0, beat_ph;
 static uint32_t uni_cap = DSP_NUNI, last_ftype = F_LP24;
 static uint32_t scope_w;
 
-static uint32_t rnd(void) { rnd_s ^= rnd_s << 13; rnd_s ^= rnd_s >> 17; rnd_s ^= rnd_s << 5; return rnd_s; }
+static inline __attribute__((always_inline)) uint32_t rnd(void)   /* (in the RAM render and the flash both) */
+{
+    rnd_s ^= rnd_s << 13;
+    rnd_s ^= rnd_s >> 17;
+    rnd_s ^= rnd_s << 5;
+    return rnd_s;
+}
 
 /* ---------------------------------------------------------------------------------- the movement --- */
 /* the shapes the render plays: the patch's, copied each block (YOURS, or the stock shape playing), unless the UI is
@@ -353,8 +357,10 @@ typedef struct { float ic1, ic2; } svf_t;
 static lad_t lad[2];
 static svf_t svf[2];
 static float f_lc = 9.0f;                /* the cutoff, log2 Hz, smoothed */
-static float cG, cG2, cG3, cG4, cg1i, cinv, ck, cmk;   /* the ladder's step: G, its powers, 1/(1+g), 1/(1+kG^4), k */
-static float sa1, sa2, sa3, sk;          /* the SVF's */
+/* a step's coefficients (filter_step makes them; the two channels read them, perhaps on two cores): the ladder's
+ * G, G^2, G^3, G^4, 1/(1+g), 1/(1+kG^4), k, 1+k/2; the SVF's a1, a2, a3, k */
+enum { C_G, C_G2, C_G3, C_G4, C_G1I, C_INV, C_K, C_MK, C_N = 8 };
+enum { C_A1, C_A2, C_A3, C_SK };
 
 /* tanh, cheaply: its [5/4] Pade approximant, level from +-3.46 (within 0.1 % of tanh everywhere, -60 dB: no exp,
  * one divide). The ladder's input stage and SOFT */
@@ -367,37 +373,38 @@ static inline __attribute__((always_inline)) float tanh_r(float x)
 }
 
 /* LP24: Zavalishin's four-pole TPT ladder, the feedback solved for each sample, its input stage saturating */
-static inline __attribute__((always_inline)) float ladder(lad_t *f, float x)
+static inline __attribute__((always_inline)) float ladder(lad_t *f, const float *c, float x)
 {
-    float S = (cG3 * f->s[0] + cG2 * f->s[1] + cG * f->s[2] + f->s[3]) * cg1i;
-    float y4 = (cG4 * x + S) * cinv, u = tanh_r(x - ck * y4), v, y;
+    float S = (c[C_G3] * f->s[0] + c[C_G2] * f->s[1] + c[C_G] * f->s[2] + f->s[3]) * c[C_G1I];
+    float y4 = (c[C_G4] * x + S) * c[C_INV], u = tanh_r(x - c[C_K] * y4), v, y;
     uint32_t i;
     for (i = 0; i < 4u; i++) {
-        v = (u - f->s[i]) * cG;
+        v = (u - f->s[i]) * c[C_G];
         y = v + f->s[i];
         f->s[i] = y + v;
         u = y;
     }
-    return u * cmk;
+    return u * c[C_MK];
 }
 
 /* LP12, BP and HP: Simper's state-variable filter */
-static inline __attribute__((always_inline)) float svf_tick(svf_t *f, float x, uint32_t type)
+static inline __attribute__((always_inline)) float svf_tick(svf_t *f, const float *c, float x, uint32_t type)
 {
-    float v3 = x - f->ic2, v1 = sa1 * f->ic1 + sa2 * v3, v2 = f->ic2 + sa2 * f->ic1 + sa3 * v3;
+    float v3 = x - f->ic2, v1 = c[C_A1] * f->ic1 + c[C_A2] * v3, v2 = f->ic2 + c[C_A2] * f->ic1 + c[C_A3] * v3;
     f->ic1 = 2.0f * v1 - f->ic1;
     f->ic2 = 2.0f * v2 - f->ic2;
     if (type == F_LP12) return v2;
-    if (type == F_BP) return sk * v1;
-    return x - sk * v1 - v2;
+    if (type == F_BP) return c[C_SK] * v1;
+    return x - c[C_SK] * v1 - v2;
 }
 
 #define KEY_REF 36.0f                    /* the note KEY tracking turns on: at C2 the cutoff is as set */
 
 static float f_k, f_sk = 2.0f;           /* the ladder's feedback and the SVF's 1/Q, smoothed */
 
-/* lc: log2 of CUTOFF's frequency; kt, skt: RES as the ladder's feedback and the SVF's 1/Q (worked out once a block) */
-static void filter_step(float note, uint32_t type, float lc, float key, float kt, float skt, float lmod)
+/* lc: log2 of CUTOFF's frequency; kt, skt: RES as the ladder's feedback and the SVF's 1/Q (worked out once a block);
+ * the step's coefficients into c */
+static void filter_step(float note, uint32_t type, float lc, float key, float kt, float skt, float lmod, float *c)
 {
     float hz, g;
     lc = fm_clampf(lc + key * (note - KEY_REF) / 12.0f, 4.3219f, 15.2f);   /* 20 Hz .. 37.6 kHz (under 2x Nyquist) */
@@ -408,20 +415,21 @@ static void filter_step(float note, uint32_t type, float lc, float key, float kt
     f_k += (kt - f_k) * 0.12f;           /* (both kept moving: a change of filter finds its RES where it should be) */
     f_sk += (skt - f_sk) * 0.12f;
     if (type == F_LP24) {
-        float k = f_k;
-        cG = g / (1.0f + g);
-        cG2 = cG * cG;
-        cG3 = cG2 * cG;
-        cG4 = cG3 * cG;
-        cg1i = 1.0f / (1.0f + g);
-        ck = k;
-        cinv = 1.0f / (1.0f + k * cG4);
-        cmk = 1.0f + 0.5f * k;           /* the bass the resonance takes, partly given back */
+        float k = f_k, G = g / (1.0f + g), G2 = G * G, G3 = G2 * G, G4 = G3 * G;
+        c[C_G] = G;
+        c[C_G2] = G2;
+        c[C_G3] = G3;
+        c[C_G4] = G4;
+        c[C_G1I] = 1.0f / (1.0f + g);
+        c[C_K] = k;
+        c[C_INV] = 1.0f / (1.0f + k * G4);
+        c[C_MK] = 1.0f + 0.5f * k;       /* the bass the resonance takes, partly given back */
     } else {
-        sk = f_sk;
-        sa1 = 1.0f / (1.0f + g * (g + sk));
-        sa2 = g * sa1;
-        sa3 = g * sa2;
+        float sk = f_sk, a1 = 1.0f / (1.0f + g * (g + sk)), a2 = g * a1;
+        c[C_SK] = sk;
+        c[C_A1] = a1;
+        c[C_A2] = a2;
+        c[C_A3] = g * a2;
     }
 }
 
@@ -520,10 +528,19 @@ static void osc_layout(uint32_t o)
     q->rmax = rmax;
 }
 
-/* the step's oscillator at hz: each voice's increment, the table for the highest voice, the gains in Q15 with the
- * table's own scale and A-B (go) folded in (at most ~0.85: room under 1) */
-static void osc_step(uint32_t o, float hz, float go, float dk, float wk)   /* dk, wk: DETUNE, WIDTH moved (0..1), or
-                                                                          * -1 (the layout's) */
+/* a step's oscillator, for the oscillator pass (all of it worked out in the control pass, before) */
+typedef struct {
+    const int16_t *t;                    /* the table for the highest voice */
+    uint32_t sh, on;                     /* its shift; 0: A-B has it silent (its phases still move on) */
+    uint32_t inc[DSP_NUNI];              /* each voice's increment */
+    int32_t ql[DSP_NUNI], qr[DSP_NUNI];  /* its gains, Q15: its place, A-B and the table's scale in them */
+} ostep_t;
+
+/* the step's oscillator at hz into e: each voice's increment, the table for the highest voice, the gains in Q15 with
+ * the table's own scale and A-B (go) folded in (at most ~0.85: room under 1) */
+static void osc_step(uint32_t o, float hz, float go, float dk, float wk, ostep_t *e)   /* dk, wk: DETUNE, WIDTH
+                                                                                     * moved (0..1), or -1 (the
+                                                                                     * layout's) */
 {
     osc_t *q = &osc[o];
     uint32_t v, L, w = P.wave[o] < W_N ? P.wave[o] : 0u;
@@ -552,22 +569,19 @@ static void osc_step(uint32_t o, float hz, float go, float dk, float wk)   /* dk
     L = level_for(hz * rmax);
     k = hz / FS2 * 4294967296.0f;        /* (under 2^31 at 20 kHz: a signed conversion does) */
     G = go * 0.5f * tsc[w][L] * TAB_ONE * 32768.0f;
-    q->t = tab[w][L];
-    q->sh = 32u - TBITS[L];
+    e->t = tab[w][L];
+    e->sh = 32u - TBITS[L];
+    e->on = !(go < 1e-4f);
     for (v = 0; v < q->n; v++) {
-        q->inc[v] = (uint32_t)(int32_t)(k * r[v]);
-        q->ql[v] = (int32_t)fm_minf(gl[v] * G + 0.5f, 32767.0f);
-        q->qr[v] = (int32_t)fm_minf(gr[v] * G + 0.5f, 32767.0f);
+        e->inc[v] = (uint32_t)(int32_t)(k * r[v]);
+        e->ql[v] = (int32_t)fm_minf(gl[v] * G + 0.5f, 32767.0f);
+        e->qr[v] = (int32_t)fm_minf(gr[v] * G + 0.5f, 32767.0f);
     }
 }
 
-/* the step's 16 samples of an oscillator into the integer bus. A sample is the table's two points around the phase
- * and 15 bits of the fraction between them, all in integers: the FM-1's float operations each wait for the last
- * (0.1's float loop took ~76 cycles a voice-sample), its integer ones hardly wait. A voice adds (s * gain) >> 8: at
- * most 2^22 each, 2^26 for all 16 */
-static int32_t ibl[16], ibr[16];
-
-/* a voice's point at phase ph: the table's two points around it and 15 bits of the fraction between them */
+/* a voice's point at phase ph: the table's two points around it and 15 bits of the fraction between them, all in
+ * integers (the FM-1's float operations each wait for the last: 0.1's float loop took ~76 cycles a voice-sample; its
+ * integer ones hardly wait). A voice adds (s * gain) >> 8 to its core's bus: at most 2^22 each, 2^26 for all 16 */
 static inline __attribute__((always_inline)) int32_t osc_pt(const int16_t *t, uint32_t sh, uint32_t fs, uint32_t ph)
 {
     const int16_t *p = t + (ph >> sh);
@@ -575,42 +589,10 @@ static inline __attribute__((always_inline)) int32_t osc_pt(const int16_t *t, ui
     return a + (((p[1] - a) * (int32_t)((ph << fs) >> 17)) >> 15);
 }
 
-static void osc_run(osc_t *q, int mono)
-{
-    const int16_t *t = q->t;
-    uint32_t sh = q->sh, fs = 32u - sh, v, j;
-    for (v = 0; v < q->n; v++) {
-        uint32_t ph = q->ph[v], inc = q->inc[v];
-        int32_t gl = q->ql[v], gr = q->qr[v], s;
-        if (mono)
-            for (j = 0; j < 16u; j += 2u) {      /* (two samples a turn: the loop's own work halved) */
-                ph += inc;
-                s = osc_pt(t, sh, fs, ph);
-                ibl[j] += (s * gl) >> 8;
-                ph += inc;
-                s = osc_pt(t, sh, fs, ph);
-                ibl[j + 1u] += (s * gl) >> 8;
-            }
-        else
-            for (j = 0; j < 16u; j += 2u) {
-                ph += inc;
-                s = osc_pt(t, sh, fs, ph);
-                ibl[j] += (s * gl) >> 8;
-                ibr[j] += (s * gr) >> 8;
-                ph += inc;
-                s = osc_pt(t, sh, fs, ph);
-                ibl[j + 1u] += (s * gl) >> 8;
-                ibr[j + 1u] += (s * gr) >> 8;
-            }
-        q->ph[v] = ph;
-    }
-}
-
 #define KQ (1.0f / (128.0f * TAB_ONE))
 #ifndef VEL_K
 #define VEL_K 0.0075306f                /* VELOCITY's glide: 1 - e^(-1 / (3 ms x 44.1 kHz)) */
 #endif  /* the integer bus to the voice's scale */
-static float bus_l[16], bus_r[16];
 static int was_mono = 1, last_stereo;
 
 /* a block's settings, worked out from the knobs once a block (in the flash: their laws' pow and exp) for its steps
@@ -696,20 +678,43 @@ static inline __attribute__((always_inline)) void mov_step(float f0, float note,
 /* A block's steps and samples, from RAM: out of the way of the flash cache's misses, which the screen's drawing
  * between blocks brings. flatten inlines everything it calls, so it reaches nothing in the flash (the build checks
  * that over the disassembly) */
-PLAT_RAM_CODE __attribute__((flatten)) static void render_steps(float *l, float *r, uint32_t n)
+/* ------------------------------------------------------------------------------------------- the passes --- */
+/* A block runs in passes, so that the FM-1's two cores can share it:
+ * 1. control (the first core): each step's pitch and movement, the oscillators' increments and gains, the filter's
+ *    coefficients, the THRU sub and the noise (their random numbers drawn in the order 0.2 drew them);
+ * 2. the oscillators: each voice over the whole block into its core's integer buses. The second core takes the upper
+ *    half of each oscillator's voices, so an A voice and its B partner stay together (for the FM and RM warps);
+ * 3. the chain, a channel at a time: the buses summed, the sub and the noise, SOFT, the filter, the half-band. The
+ *    second core takes the right;
+ * 4. the output (the first core): the amp, a CLEAN sub, LEVEL and PAN, the scope.
+ * The buses' integer sums in another order are the same sums, and every float is worked out as before, in the same
+ * order: the sound is 0.2's to the bit, on one core or two */
+#define NST_MAX 16u                      /* steps in a block: 128 frames at most */
+typedef struct {                         /* the rest of a step, for the chain and the output */
+    float c[C_N];                        /* the filter's coefficients */
+    float drive, dcomp, subg, subk, gl1, gr1, pinc;   /* SOFT; the sub's level and scale; LEVEL and PAN; the scope */
+    const int16_t *st;                   /* the sub's table, its shift and increment */
+    uint32_t ssh, sub_inc, thru, noise;  /* (the THRU sub and the noise: this step's in sbuf and nbuf) */
+} cstep_t;
+static ostep_t ost[NST_MAX][2];
+static cstep_t cst[NST_MAX];
+static uint32_t nst_blk;                 /* the block's steps */
+static int32_t ibus[2][2][NST_MAX * 16u];   /* [core][channel]: the oscillators, at 88.2 kHz */
+static float sbuf[NST_MAX * 16u], nbuf[NST_MAX * 16u];   /* the THRU sub; the noise */
+static float dout[2][NST_MAX * 8u];      /* each channel after the chain, 44.1 kHz */
+
+/* 1. control, every step of the block */
+PLAT_RAM_CODE __attribute__((flatten)) static void ctl_pass(uint32_t n)
 {
-    uint32_t sbk, j, o, v;
-    int mono = K.mono, xfade = K.xfade;
-    float pk = 0.0f;
-    for (sbk = 0; sbk < n / SB; sbk++) {
-        float note, f0, fa, fb, fs, bhz, outl[8], outr[8], pinc, subk, m[D_N];
+    uint32_t sbk, j;
+    nst_blk = n / SB;
+    for (sbk = 0; sbk < nst_blk; sbk++) {
+        cstep_t *e = &cst[sbk];
+        float note, f0, fa, fb, fs, bhz, m[D_N];
         float ra = K.ra, rb = K.rb, hh = K.half_hz, ga = K.ga, gb = K.gb, subg = K.subg, noiseg = K.noiseg;
         float drive = K.drive, dcomp = K.dcomp, kt = K.kt, skt = K.skt, lmod = 0.0f, wk = -1.0f, gl1, gr1;
         float dk[2] = {-1.0f, -1.0f};
-        uint32_t dm = K.dm;
-        const int16_t *st;
-        uint32_t ssh, sl0;
-        /* -- the step: pitch, oscillators, filter -- */
+        uint32_t dm = K.dm, sl0;
         if (glide_on) note_cur += (note_tgt - note_cur) * K.gk; else note_cur = note_tgt;
         note = note_cur + bend_st * (float)P.bend + tune_ct / 100.0f;
         f0 = 440.0f * fm_exp2f((note - 69.0f) / 12.0f);
@@ -774,73 +779,133 @@ PLAT_RAM_CODE __attribute__((flatten)) static void render_steps(float *l, float 
             gl1 *= fm_cosf(a) * 1.41421356f;
             gr1 *= fm_sinf(a) * 1.41421356f;
         }
-        osc_step(0, fa, ga, dk[0], wk);
-        osc_step(1, fb, gb, dk[1], wk);
-        filter_step(note, K.ftype, K.lc, K.key, kt, skt, lmod);
-        sub_inc = (uint32_t)(int32_t)(fm_minf(fs * K.sub_div, 20000.0f) / FS2 * 4294967296.0f);
+        osc_step(0, fa, ga, dk[0], wk, &ost[sbk][0]);
+        osc_step(1, fb, gb, dk[1], wk, &ost[sbk][1]);
+        filter_step(note, K.ftype, K.lc, K.key, kt, skt, lmod, e->c);
+        e->sub_inc = (uint32_t)(int32_t)(fm_minf(fs * K.sub_div, 20000.0f) / FS2 * 4294967296.0f);
         sl0 = K.sub_tri ? level_for(fs * K.sub_div) : 0u;
-        st = tab[K.sub_tri ? W_TRI : W_SINE][sl0];
-        subk = subg * 0.5f * tsc[K.sub_tri ? W_TRI : W_SINE][sl0];
-        ssh = 32u - TBITS[sl0];
-        pinc = f0 / FS;
-        /* -- 16 samples at 88.2 kHz -- */
-        for (j = 0; j < 16u; j++) { ibl[j] = 0; ibr[j] = 0; }
-        for (o = 0; o < 2u; o++) {
-            osc_t *q = &osc[o];
-            if ((o ? gb : ga) < 1e-4f) { for (v = 0; v < q->n; v++) q->ph[v] += q->inc[v] * 16u; continue; }
-            osc_run(q, mono);
-        }
-        for (j = 0; j < 16u; j++) bus_l[j] = (float)ibl[j] * KQ;
-        if (!mono)
-            for (j = 0; j < 16u; j++) bus_r[j] = (float)ibr[j] * KQ;
-        if (!K.clean && subg > 0.0f) {                   /* THRU: the sub into the shaper and filter */
-            uint32_t ph = sub_ph;
+        e->st = tab[K.sub_tri ? W_TRI : W_SINE][sl0];
+        e->subk = subg * 0.5f * tsc[K.sub_tri ? W_TRI : W_SINE][sl0];
+        e->ssh = 32u - TBITS[sl0];
+        e->subg = subg;
+        e->pinc = f0 / FS;
+        e->drive = drive;
+        e->dcomp = dcomp;
+        e->gl1 = gl1;
+        e->gr1 = gr1;
+        e->thru = !K.clean && subg > 0.0f;
+        if (e->thru) {                   /* THRU: the sub into the shaper and filter */
+            uint32_t ph = sub_ph, inc = e->sub_inc, sh = e->ssh;
+            const int16_t *st = e->st;
+            float k = e->subk;
             for (j = 0; j < 16u; j++) {
-                float s;
-                ph += sub_inc;
-                s = lookup(st, ssh, ph) * subk;
-                bus_l[j] += s;
-                bus_r[j] += s;
+                ph += inc;
+                sbuf[sbk * 16u + j] = lookup(st, sh, ph) * k;
             }
             sub_ph = ph;
         }
-        if (noiseg > 0.0f)
-            for (j = 0; j < 16u; j++) {
-                float s = (float)(int32_t)rnd() * (1.0f / 2147483648.0f) * noiseg;
-                bus_l[j] += s;
-                bus_r[j] += s;
+        e->noise = noiseg > 0.0f;
+        if (e->noise)
+            for (j = 0; j < 16u; j++)
+                nbuf[sbk * 16u + j] = (float)(int32_t)rnd() * (1.0f / 2147483648.0f) * noiseg;
+        if (sbk + 1u == nst_blk)         /* (the screen's: the block's last step) */
+            for (j = 0; j < D_N; j++) mod_v[j] = m[j];
+        beat_ph += bhz * (float)SB / FS;
+        beat_ph -= fm_floorf(beat_ph);
+        if (sbk == 0u) { dv.f0 = f0; dv.beat_hz = bhz; dv.note = note; dv.period = FS / f0; }
+    }
+}
+
+/* 2. core c's oscillators over the block: of each oscillator, voices [n/2, n) on the second core, the rest on the
+ * first (a job for plat_cpu2_run: its own buses and its own voices' phases, nothing else written) */
+PLAT_RAM_CODE __attribute__((flatten)) static void osc_pass(uint32_t c)
+{
+    uint32_t o, v, sb, j, ns = nst_blk, mono = (uint32_t)K.mono;
+    int32_t *bl = ibus[c][0], *br = ibus[c][1];
+    for (j = 0; j < ns * 16u; j++) bl[j] = 0;
+    if (!mono)
+        for (j = 0; j < ns * 16u; j++) br[j] = 0;
+    for (o = 0; o < 2u; o++) {
+        osc_t *q = &osc[o];
+        uint32_t v0 = c ? q->n / 2u : 0u, v1 = c ? q->n : q->n / 2u;
+        for (v = v0; v < v1; v++) {
+            uint32_t ph = q->ph[v];
+            for (sb = 0; sb < ns; sb++) {
+                const ostep_t *e = &ost[sb][o];
+                const int16_t *t = e->t;
+                uint32_t inc = e->inc[v], sh = e->sh, fs = 32u - sh;
+                int32_t gl = e->ql[v], gr = e->qr[v], x, *pl = bl + sb * 16u, *pr = br + sb * 16u;
+                if (!e->on) {           /* silent (A-B at the other end): the phase still moves on */
+                    ph += inc * 16u;
+                    continue;
+                }
+                if (mono)
+                    for (j = 0; j < 16u; j += 2u) {   /* (two samples a turn: the loop's own work halved) */
+                        ph += inc;
+                        x = osc_pt(t, sh, fs, ph);
+                        pl[j] += (x * gl) >> 8;
+                        ph += inc;
+                        x = osc_pt(t, sh, fs, ph);
+                        pl[j + 1u] += (x * gl) >> 8;
+                    }
+                else
+                    for (j = 0; j < 16u; j += 2u) {
+                        ph += inc;
+                        x = osc_pt(t, sh, fs, ph);
+                        pl[j] += (x * gl) >> 8;
+                        pr[j] += (x * gr) >> 8;
+                        ph += inc;
+                        x = osc_pt(t, sh, fs, ph);
+                        pl[j + 1u] += (x * gl) >> 8;
+                        pr[j + 1u] += (x * gr) >> 8;
+                    }
             }
-        if (drive > 0.0f) {                              /* SOFT: tanh, 0.5 kept at 0.5 */
-            float d = drive, c = dcomp;
-            for (j = 0; j < 16u; j++) bus_l[j] = tanh_r(bus_l[j] * d) * c;
-            if (!mono)
-                for (j = 0; j < 16u; j++) bus_r[j] = tanh_r(bus_r[j] * d) * c;
+            q->ph[v] = ph;
         }
-        if (K.ftype == F_LP24) {
-            if (mono)
-                for (j = 0; j < 16u; j++) bus_l[j] = ladder(&lad[0], bus_l[j]);
-            else
-                for (j = 0; j < 16u; j++) {
-                    bus_l[j] = ladder(&lad[0], bus_l[j]);
-                    bus_r[j] = ladder(&lad[1], bus_r[j]);
-                }
-        } else {
-            uint32_t t = K.ftype;
-            if (mono)
-                for (j = 0; j < 16u; j++) bus_l[j] = svf_tick(&svf[0], bus_l[j], t);
-            else
-                for (j = 0; j < 16u; j++) {
-                    bus_l[j] = svf_tick(&svf[0], bus_l[j], t);
-                    bus_r[j] = svf_tick(&svf[1], bus_r[j], t);
-                }
+    }
+}
+
+/* 3. channel ch's chain over the block: both cores' buses, the THRU sub and the noise, SOFT, the filter, the
+ * half-band (a job for plat_cpu2_run: its own channel's states and output, nothing else written) */
+PLAT_RAM_CODE __attribute__((flatten)) static void chain_pass(uint32_t ch)
+{
+    uint32_t sb, j, ns = nst_blk, type = K.ftype;
+    const int32_t *b0 = ibus[0][ch], *b1 = ibus[1][ch];
+    lad_t *ld = &lad[ch];
+    svf_t *sv = &svf[ch];
+    float *h = hb[ch], *out = dout[ch];
+    for (sb = 0; sb < ns; sb++) {
+        const cstep_t *e = &cst[sb];
+        const float *c = e->c;
+        float x[16];
+        for (j = 0; j < 16u; j++) x[j] = (float)(b0[sb * 16u + j] + b1[sb * 16u + j]) * KQ;
+        if (e->thru)
+            for (j = 0; j < 16u; j++) x[j] += sbuf[sb * 16u + j];
+        if (e->noise)
+            for (j = 0; j < 16u; j++) x[j] += nbuf[sb * 16u + j];
+        if (e->drive > 0.0f) {           /* SOFT: tanh, 0.5 kept at 0.5 */
+            float d = e->drive, k = e->dcomp;
+            for (j = 0; j < 16u; j++) x[j] = tanh_r(x[j] * d) * k;
         }
-        for (j = 0; j < 16u; j++) hb[0][HB_N - 1u + j] = bus_l[j];
-        decimate(hb[0], outl);
-        if (!mono) {
-            for (j = 0; j < 16u; j++) hb[1][HB_N - 1u + j] = bus_r[j];
-            decimate(hb[1], outr);
-        }
-        /* -- 8 samples at 44.1 kHz: the amp, a CLEAN sub, the level -- */
+        if (type == F_LP24)
+            for (j = 0; j < 16u; j++) x[j] = ladder(ld, c, x[j]);
+        else
+            for (j = 0; j < 16u; j++) x[j] = svf_tick(sv, c, x[j], type);
+        for (j = 0; j < 16u; j++) h[HB_N - 1u + j] = x[j];
+        decimate(h, out + sb * 8u);
+    }
+}
+
+/* 4. the output, 44.1 kHz: the amp, a CLEAN sub, LEVEL and PAN, the scope */
+PLAT_RAM_CODE __attribute__((flatten)) static void out_pass(float *l, float *r, uint32_t n)
+{
+    uint32_t sbk, j;
+    int mono = K.mono, xfade = K.xfade;
+    float pk = 0.0f;
+    for (sbk = 0; sbk < n / SB; sbk++) {
+        const cstep_t *e = &cst[sbk];
+        const float *outl = dout[0] + sbk * 8u, *outr = dout[1] + sbk * 8u;
+        float subg = e->subg, gl1 = e->gl1, gr1 = e->gr1;
         for (j = 0; j < 8u; j++) {
             float a, sl, sr;
             switch (stage) {
@@ -868,8 +933,8 @@ PLAT_RAM_CODE __attribute__((flatten)) static void render_steps(float *l, float 
             if (xfade) sr += (sl - sr) * (float)(sbk * SB + j + 1u) / (float)n;
             if (K.clean && subg > 0.0f) {                /* CLEAN: the sub past it all, on the amp */
                 float s;
-                sub_ph += sub_inc * 2u;
-                s = lookup(st, ssh, sub_ph) * subk * a;
+                sub_ph += e->sub_inc * 2u;
+                s = lookup(e->st, e->ssh, sub_ph) * e->subk * a;
                 sl += s;
                 sr += s;
             }
@@ -883,19 +948,73 @@ PLAT_RAM_CODE __attribute__((flatten)) static void render_steps(float *l, float 
             if (fm_fabsf(sl) > pk) pk = fm_fabsf(sl);
             if (fm_fabsf(sr) > pk) pk = fm_fabsf(sr);
             dsp_scope[scope_w] = 0.5f * (sl + sr);
-            ph0 += pinc;
+            ph0 += e->pinc;
             if (ph0 >= 1.0f) { ph0 -= 1.0f; dv.wrap_at = scope_w; }
             scope_w = (scope_w + 1u) & (DSP_SCOPE - 1u);
         }
         out_gl = gl1;
         out_gr = gr1;
-        if (sbk + 1u == n / SB)          /* (the screen's: the block's last step) */
-            for (o = 0; o < D_N; o++) mod_v[o] = m[o];
-        beat_ph += bhz * (float)SB / FS;
-        beat_ph -= fm_floorf(beat_ph);
-        if (sbk == 0u) { dv.f0 = f0; dv.beat_hz = bhz; dv.note = note; dv.period = FS / f0; }
     }
     K.pk = pk;
+}
+
+/* the passes, on one core or two. The second core takes the upper voices, then the right channel, while this one does
+ * the rest; a job it can't take, or drops (given up: cpu2_fallback), is done here, from the state before it */
+#ifndef FM1B_CPU2
+#define FM1B_CPU2 0
+#endif
+static int cores2;
+void dsp_cores(int two) { cores2 = two; }
+
+static void passes(float *l, float *r, uint32_t n)
+{
+    int on2 = 0;
+#if FM1B_CPU2
+    uint32_t keep[2][DSP_NUNI], o, v, j;
+    lad_t lk;
+    svf_t sk;
+    float hk[HB_N - 1u + 16u];
+#endif
+    PLAT_FAR(ctl_pass)(n);
+#if FM1B_CPU2
+    if (cores2 && plat_cpu2_on()) {
+        for (o = 0; o < 2u; o++)
+            for (v = osc[o].n / 2u; v < osc[o].n; v++) keep[o][v] = osc[o].ph[v];
+        on2 = plat_cpu2_run(osc_pass, 1u);
+    }
+#endif
+    PLAT_FAR(osc_pass)(0u);
+#if FM1B_CPU2
+    if (on2 && plat_cpu2_wait() != 0) {  /* dropped: its voices' phases as they were */
+        for (o = 0; o < 2u; o++)
+            for (v = osc[o].n / 2u; v < osc[o].n; v++) osc[o].ph[v] = keep[o][v];
+        on2 = 0;
+    }
+#endif
+    if (!on2) PLAT_FAR(osc_pass)(1u);
+    if (K.mono) PLAT_FAR(chain_pass)(0u);
+    else {
+        on2 = 0;
+#if FM1B_CPU2
+        if (cores2 && plat_cpu2_on()) {
+            lk = lad[1];
+            sk = svf[1];
+            for (j = 0; j < HB_N - 1u + 16u; j++) hk[j] = hb[1][j];
+            on2 = plat_cpu2_run(chain_pass, 1u);
+        }
+#endif
+        PLAT_FAR(chain_pass)(0u);
+#if FM1B_CPU2
+        if (on2 && plat_cpu2_wait() != 0) {   /* dropped: the right's filter and half-band as they were */
+            lad[1] = lk;
+            svf[1] = sk;
+            for (j = 0; j < HB_N - 1u + 16u; j++) hb[1][j] = hk[j];
+            on2 = 0;
+        }
+#endif
+        if (!on2) PLAT_FAR(chain_pass)(1u);
+    }
+    PLAT_FAR(out_pass)(l, r, n);
 }
 
 /* The voice. Mono when WIDTH is 0 (every unison voice in the middle, the sub and noise always are): one channel
@@ -903,6 +1022,11 @@ PLAT_RAM_CODE __attribute__((flatten)) static void render_steps(float *l, float 
 void dsp_render(float *l, float *r, uint32_t n)
 {
     uint32_t j, o, v, g;
+    if (n > NST_MAX * SB) {              /* (more than a block's steps: a block at a time) */
+        dsp_render(l, r, NST_MAX * SB);
+        dsp_render(l + NST_MAX * SB, r + NST_MAX * SB, n - NST_MAX * SB);
+        return;
+    }
     float glide_s = dsp_glide_law(P.glide), a_t = dsp_time_law(P.a, 1), d_t = dsp_time_law(P.d, 0);
     float r_t = dsp_time_law(P.r, 0), mixb = (float)P.mix / 100.0f * (FM_PI * 0.5f), dx = (float)P.drive / 100.0f;
     int mono;
@@ -1007,7 +1131,7 @@ void dsp_render(float *l, float *r, uint32_t n)
     K.mono = mono;
     osc_layout(0);
     osc_layout(1);
-    PLAT_FAR(render_steps)(l, r, n);
+    passes(l, r, n);
     for (o = 0; o < 2u; o++) {                           /* the filters' states: no denormals */
         for (v = 0; v < 4u; v++) lad[o].s[v] = fm_flush(lad[o].s[v]);
         svf[o].ic1 = fm_flush(svf[o].ic1);
@@ -1038,8 +1162,6 @@ void dsp_init(void)
     tables_build();
     osc[0].key = osc[1].key = 0xFFFFFFFFu;   /* (the layouts: worked out at the first block) */
     osc[0].n = osc[1].n = 1u;
-    osc[0].t = osc[1].t = tab[W_SAW][0];
-    osc[0].sh = osc[1].sh = 32u - TBITS[0];
     dv.held = -1;
     dv.uni_cap = uni_cap;
     dv.cutoff = 1000.0f;

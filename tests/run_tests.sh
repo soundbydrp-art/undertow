@@ -21,6 +21,15 @@ cc -O2 -std=c11 -DPLAT_HOST -Iapp -Ibase/include app/tests/movement.c app/dsp.c 
     -o app/build/host/movement || status=1
 app/build/host/movement > app/build/host/movement.txt || { cat app/build/host/movement.txt; status=1; }
 tail -1 app/build/host/movement.txt
+# the render on two cores (app/tests/cores.c): the same sound as one core, to the bit, however the second core behaves
+cc -O2 -std=c11 -DPLAT_HOST -DFM1B_CPU2=1 -Iapp -Ibase/include app/tests/cores.c app/dsp.c app/mod.c -lm \
+    -o app/build/host/cores || status=1
+one=$(app/build/host/cores 0)
+for way in 1 2 3; do
+    two=$(app/build/host/cores $way)
+    if [ "$two" != "$one" ]; then echo "FAIL two cores, way $way: $two, one core: $one"; status=1; fi
+done
+echo "two cores: the same sound as one, 3 ways ($one)"
 if [ "$status" -ne 0 ] || echo "$out" | grep -q 'FAIL'; then
     echo "tests failed"
     exit 1

@@ -7,6 +7,8 @@ usb_product = "UNDERTOW FM-1"
 o2 = ["dsp.c", "mod.c"]        # the voice and its movement, compiled apart at -O2
 words = "words.tsv"
 ble = false                    # no Bluetooth: the CPU and the flash are the voice's
+cpu2 = true                    # the second core: half of each oscillator's voices and the right channel (dsp.c passes)
+cpu2_fallback = true           # a unit whose second core fails goes on with one, until it is switched off
 emu = ["midi"]                 # the browser emulator takes MIDI from the computer's keyboard or controller
 # the site (base/tools/make_site.py, base/tools/publish_site.sh)
 tagline = "a Reese bass, from classic to filthy"

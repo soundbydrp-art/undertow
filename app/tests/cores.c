@@ -1,0 +1,132 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Andy (soundbydrp-art) */
+/* UNDERTOW's render on two cores (dsp.c's passes: the second core takes the upper half of each oscillator's voices,
+ * then the right channel's chain). It must sound the same as one core, to the bit, whichever way the second core
+ * behaves: it takes every job (way 1); it can't take one (way 2); it runs every third one wrong, here twice, and
+ * drops it (way 3: cpu2_fallback, where the state before the job comes back and the first core does it again).
+ * Way 0 is one core. tests/run_tests.sh builds it with FM1B_CPU2, runs each way and compares the hashes it prints.
+ *
+ * The patch: uneven unison (8 and 5 voices), stereo with WIDTH moving (and later mono, and the cross-fade back),
+ * the sub THRU and noise (random numbers drawn in the render beside S&H's), drive moving, the four filter types, notes
+ * held, slid and let go, and the CPU guard shedding voices and giving them back */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "dsp.h"
+
+static int way, njobs, drop;
+
+int plat_cpu2_on(void) { return 1; }
+int plat_cpu2_run(void (*fn)(uint32_t), uint32_t arg)
+{
+    if (way == 2) return 0;              /* it can't take a job: the first core does it */
+    if (way == 3 && ++njobs % 3 == 0) {  /* a job run wrong (twice over), then dropped */
+        fn(arg);
+        fn(arg);
+        drop = 1;
+        return 1;
+    }
+    fn(arg);
+    return 1;
+}
+int plat_cpu2_wait(void)
+{
+    if (!drop) return 0;
+    drop = 0;
+    return -1;
+}
+
+static uint64_t h = 1469598103934665603ull;   /* FNV-1a over every sample's bits */
+static float L[128], R[128];
+static void blocks(int n)
+{
+    int i;
+    uint32_t j, k, u;
+    for (i = 0; i < n; i++) {
+        dsp_render(L, R, 128);
+        for (j = 0; j < 128u; j++) {
+            memcpy(&u, &L[j], 4);
+            for (k = 0; k < 4u; k++) { h ^= (u >> (8u * k)) & 0xFFu; h *= 1099511628211ull; }
+            memcpy(&u, &R[j], 4);
+            for (k = 0; k < 4u; k++) { h ^= (u >> (8u * k)) & 0xFFu; h *= 1099511628211ull; }
+        }
+    }
+}
+
+int main(int argc, char **argv)
+{
+    uint32_t g;
+    way = argc > 1 ? atoi(argv[1]) : 0;
+    dsp_init();
+    dsp_cores(way != 0);
+    memset(&P, 0, sizeof P);
+    P.wave[0] = W_SAW;
+    P.wave[1] = W_SQUARE;
+    P.voices[0] = 8;
+    P.voices[1] = 5;
+    P.detune[0] = 40;
+    P.detune[1] = 30;
+    P.width = 70;
+    P.blend = 80;
+    P.mix = 50;
+    P.beat = 30;
+    P.sub = 40;
+    P.sub_wave = SUB_SINE1;
+    P.sub_clean = 0;                     /* THRU */
+    P.noise = 10;
+    P.drive = 30;
+    P.ftype = F_LP24;
+    P.cutoff = 55;
+    P.res = 30;
+    P.key = 40;
+    P.a = 5;
+    P.d = 50;
+    P.s = 80;
+    P.r = 30;
+    P.level = 60;
+    P.bend = 2;
+    P.glide = 20;
+    P.mode = VM_LEGATO;
+    P.phase = PH_RANDOM;
+    for (g = 0; g < G_N; g++) shape_defaults(&P.g[g], g);
+    P.g[G_LFO2].stock = STK_SH;          /* S&H: its random levels drawn in the render, between the noise's */
+    P.mod[D_CUTOFF][SRC_LFO2] = 50;
+    P.mod[D_DETUNE][SRC_LFO1] = 40;
+    P.mod[D_WIDTH][SRC_LFO1] = 50;
+    P.mod[D_PITCH][SRC_ENV1] = 20;
+    P.mod[D_NOISE][SRC_LFO2] = 40;
+    P.mod[D_DRIVE][SRC_ENV2] = 30;
+    dsp_note_on(36, 100);
+    blocks(60);
+    dsp_note_on(43, 80);                 /* slid into (LEGATO) */
+    blocks(60);
+    dsp_note_off(43);
+    blocks(40);
+    P.ftype = F_LP12;
+    blocks(40);
+    P.ftype = F_BP;
+    blocks(30);
+    P.ftype = F_HP;
+    blocks(30);
+    P.ftype = F_LP24;
+    dsp_shed();                          /* the CPU guard: 7 and 4 voices, then 6 and 3 */
+    blocks(20);
+    dsp_shed();
+    blocks(20);
+    dsp_unshed_one();
+    blocks(20);
+    dsp_note_off(36);
+    blocks(60);
+    P.mod[D_WIDTH][SRC_LFO1] = 0;        /* mono: WIDTH 0 and nothing moving it (one block cross-fading first) */
+    P.width = 0;
+    P.sub_clean = 1;                     /* CLEAN */
+    dsp_note_on(31, 120);
+    blocks(80);
+    P.width = 40;                        /* stereo again */
+    blocks(40);
+    dsp_note_off(31);
+    blocks(60);
+    printf("%016llx\n", (unsigned long long)h);
+    return 0;
+}

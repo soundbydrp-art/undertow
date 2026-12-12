@@ -366,6 +366,7 @@ static void riff_block(uint32_t n)       /* render */
 
 /* --------------------------------------------------------------------------------------------- MIDI in --- */
 static volatile uint32_t midi_seen;      /* messages in on our channel (the SETUP page) */
+static int two_cores;                     /* the second core started (app_init); plat_cpu2_on says it still runs */
 static volatile uint8_t midi_wheel;      /* CC1: WHEEL, the matrix's */
 static volatile uint8_t midi_press;      /* aftertouch (channel, or the sounding note's): PRESS with the keys' */
 static volatile uint8_t key_press;       /* the sounding key's pressure (the main loop's, touch_pressure) */
@@ -1557,31 +1558,42 @@ static void row(int32_t y, const char *label, const char *val, uint16_t c)
     cv_text(100, y - 3, &FONT_B, val, c);
 }
 
+static const char *const CORE_WHY[6] = {"", "2ND MISREAD", "2ND LATE", "2ND BARRED", "2ND FAULTED", "2ND SILENT"};
+
 static void draw_setup(uint16_t ac)
 {
     char t[32], b[12];
-    uint32_t cpu = plat_cpu_pct();
+    uint32_t cpu = plat_cpu_pct(), why;
+    int two = two_cores && plat_cpu2_on();
     chip(ac);
     int_text((int32_t)cpu, t);
     text_cat(t, "%");
-    row(44, "CPU", t, cpu > 85u ? RGB(255, 120, 100) : UC_TXT);
-    cv_rect(150, 46, 80, 6, UC_GRID);
-    cv_rect(150, 46, (int32_t)(cpu > 100u ? 100u : cpu) * 80 / 100, 6, ac);
+    row(40, "CPU", t, cpu > 85u ? RGB(255, 120, 100) : UC_TXT);
+    cv_rect(150, 42, 80, 6, UC_GRID);
+    cv_rect(150, 42, (int32_t)(cpu > 100u ? 100u : cpu) * 80 / 100, 6, ac);
     int_text((int32_t)(load_avg_q8 / 256u), t);
     text_cat(t, "%  PEAK ");
     int_text((int32_t)(load_peak_q8 / 256u), b);
     text_cat(t, b);
     text_cat(t, "%");
-    row(66, "VOICE", t, UC_TXT);
+    row(59, "VOICE", t, UC_TXT);
     int_text((int32_t)plat_xruns(), t);
-    row(88, "DROPOUTS", t, UC_TXT);
+    row(78, "DROPOUTS", t, UC_TXT);
     int_text((int32_t)dv.uni_cap, t);
     text_cat(t, dv.uni_cap < DSP_NUNI ? " OF 8: CPU GUARD" : " OF 8");
-    row(110, "UNISON", t, dv.uni_cap < DSP_NUNI ? RGB(255, 120, 100) : UC_TXT);
+    row(97, "UNISON", t, dv.uni_cap < DSP_NUNI ? RGB(255, 120, 100) : UC_TXT);
+    why = (uint32_t)plat_cpu2_gave_up();   /* (why the second core is off: it misread, was late, ...) */
+    t[0] = two ? '2' : '1';
+    t[1] = 0;
+    if (!two && why && why < 6u) {
+        text_cat(t, "  ");
+        text_cat(t, CORE_WHY[why]);
+    }
+    row(116, "CORES", t, two || !why ? UC_TXT : RGB(255, 120, 100));
     int_text((int32_t)midi_seen, t);
     text_cat(t, " IN");
-    row(132, "MIDI", t, UC_TXT);
-    text_r(230, 150, &FONT_T, "UNDERTOW " APP_VERSION, UC_LBL);
+    row(135, "MIDI", t, UC_TXT);
+    text_r(230, 151, &FONT_T, "UNDERTOW " APP_VERSION, UC_LBL);
 }
 
 #include "move_ui.c"
@@ -1617,6 +1629,8 @@ void app_init(void)
 {
     uint32_t k;
     dsp_init();
+    two_cores = plat_cpu2_set(1) == 0;   /* the second core: half the voices and the right channel (else one) */
+    dsp_cores(two_cores);
     session_load();
     P = *stored(ses.slot);
     for (k = 0; k < NKEYS; k++) ui.key_note[k] = -1;
