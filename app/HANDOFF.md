@@ -1,7 +1,8 @@
 # UNDERTOW — handoff
 
-Paste this into a new session to resume. Last updated 2026-12-12 (phase 2, MOVEMENT, released as 0.2-beta and on
-Andy's FM-1 with its CPU readings; next: phase 3, FILTH, starting with room on the second core).
+Paste this into a new session to resume. Last updated 2026-12-12 (phase 3 has begun with room: the render runs in
+passes and the second core takes half the voices and the right channel; 0.2.1-beta is ready for Andy to publish and
+read the CPU again; then the warps).
 
 ## What it is
 Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
@@ -25,6 +26,10 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   attested and published it, then site.yml (run 48900625699, commit 68c3f1f) remade docs/ with its installer.
   undertow-0.2-beta.fwsc 616,816 B, identity FM-1_74000200, sha256 00d962a2...97ff96 (matches SHA256SUMS and the
   site's copy, docs/firmware/). Installed on Andy's FM-1 by 12 Dec, 03:07.
+- 0.2.1-beta: not published yet. Everything is on main (225116d): the two-core render, the manual's CORES, the
+  0.2.1-beta emulator in docs/emu. Andy publishes it from the prefilled form:
+  https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.1-beta&target=main&title=UNDERTOW+0.2.1-beta&prerelease=1
+  (identity FM-1_74000201 expected). Then ask for SETUP's CPU with ORIGIN, WOBBLE and SWARM, and CORES.
 
 ## Layout
 - `app/dsp.c`, `app/dsp.h` — the voice and the movement's render (o2 unit). `app/mod.h`, `app/mod.c` — the
@@ -33,7 +38,8 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   (the SHAPE, TIMING and MOD pages). `app/app.h`, `app/fm1.toml`, `app/words.tsv`.
 - Tests: `app/tests/basic.txt` (144 checks in the simulator), `migrate.txt` with `ut01-store.img` (a 1 MiB flash
   saved by 0.1.2's simulator: 20 checks), `clicks.c` (note-change clicks), `movement.c` (20 checks on the engine),
-  `screens.txt` (the manual's shots into app/docs/img), `tour.txt` (the audio tour). `tests/run_tests.sh` runs them.
+  `cores.c` (the render on two cores against one, to the bit, 3 ways the second core can behave), `screens.txt` (the
+  manual's shots into app/docs/img), `tour.txt` (the audio tour). `tests/run_tests.sh` runs them.
 - `app/docs/MANUAL.md`, `app/site/landing.md` (release site, base/tools/make_site.py), `app/site/preview.md`.
 - Root: `build.sh`, `tests/run_tests.sh`, `make_docs.sh`, `.github/workflows/` (release.yml, site.yml,
   devcheck.yml), `firmware.json` (written by the build from fm1.toml).
@@ -41,15 +47,17 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
 
 ## Build, test, release
 - Host: `./build.sh --host`, then `sh tests/run_tests.sh`: 144 + 20 migration checks, clicks under +3 dB, movement
-  20 of 20.
+  20 of 20, two cores the same as one.
 - Web: `PATH=/home/claude/shim:$PATH ./build.sh --web` (the shim named `emcc` turns `-sSTACK_SIZE=` into
   `-sTOTAL_STACK=` for Ubuntu's emcc 3.1.6; recreate it if the workspace is new). `make_docs.sh VERSION` rebuilds
   docs/ (emu, manual, words, fonts, screenshots).
 - Device code: Actions > Device code check (devcheck.yml). Dispatch with
   `gh api -X POST repos/soundbydrp-art/undertow/actions/workflows/devcheck.yml/dispatches -f ref=main` (`gh workflow
-  run` needs GraphQL, which this environment refuses); logs with `gh api .../actions/jobs/ID/logs`. On 951afec (run
-  48898365415): image 166,744 B; .ram_text 17,036 of 32,768 B (app RAM code 13,628 B, no calls out of it); RAM
-  .data+.bss 43,320 of 98,304 B; pool 191,460 of 344,064 B.
+  run` needs GraphQL, which this environment refuses); logs with `gh api .../actions/jobs/ID/logs`. On 9bd6444 (run
+  48953571176, the two-core render): image 169,056 B; .ram_text 16,820 of 32,768 B (app RAM code 13,136 B in 4
+  functions: ctl_pass 2,662 instructions, osc_pass 199, chain_pass 574, out_pass 324, none calling out); RAM
+  .data+.bss 57,960 of 98,304 B (the second core's stack and the passes' buffers: +14.6 KB); pool 191,460 of 344,064
+  B; no soft-float helpers. The oscillator loop is as before: 17 instructions a sample mono, 20 stereo.
 - Releasing: Claude sessions can't push tags (the git proxy answers 403; don't retry). Andy publishes the release on
   GitHub's website from a prefilled releases/new link (tag vX.Y or vX.Y-beta on main, pre-release for -beta); that
   makes the tag and starts release.yml (prepare turns it back to a draft, build fills it, verify publishes it and
@@ -105,6 +113,26 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   (DETUNE and WIDTH re-lay the unison every step) and a KEY-rate LFO. On the FM-1 it is about 1 %: Andy's SWARM
   reads 38-40 % with an LFO on DETUNE and WIDTH, up 1 % at the LFO's peak (38 % on 0.1.2). The host's per-step work
   is a far bigger share of its time than on the FM-1, where the per-sample oscillator loop dominates.
+
+## Two cores (since 0.2.1)
+- dsp.c's render runs in passes (the block's 16 steps each): ctl_pass (the first core: pitch, movement, the
+  oscillators' increments and gains into ost[step][osc], the filter's coefficients, drive, the sub's table, LEVEL
+  and PAN into cst[step], the THRU sub into sbuf and the noise into nbuf, drawing rnd() in 0.2's order beside S&H);
+  osc_pass(c) (core c's voices over the block into ibus[c][ch]: of each oscillator [0, n/2) on the first core,
+  [n/2, n) on the second, so A voice k and B voice k stay together for phase 3's FM and RM); chain_pass(ch) (the
+  buses summed, sub, noise, SOFT, LP24 or SVF with the step's coefficients, the half-band into dout[ch]: the
+  second core takes the right); out_pass (the amp, a CLEAN sub, LEVEL and PAN, the scope). passes() (XIP) hands
+  the jobs (plat_cpu2_run), does its own share, waits; a job refused, or dropped (plat_cpu2_wait -1: cpu2_fallback,
+  the core given up), is done on the first core from a copy of the state before it (the upper voices' phases; the
+  right's ladder, SVF and half-band). The filter's coefficients are per step, passed in (no globals: two channels on
+  two cores at once).
+- The sound is 0.2's to the bit: six simulator scenes (every patch, the filter types, WIDTH to mono and back, S&H
+  with noise, the guard, wheel, pressure, glide, PITCH, LEVEL, PAN) byte for byte against 0.2's build, and cores.c.
+  On the host the passes are a little faster than 0.2's loop on one core.
+- fm1.toml cpu2 = true, cpu2_fallback = true; app_init: two_cores = plat_cpu2_set(1) == 0, dsp_cores(two_cores).
+  SETUP's CORES row: 2, or 1 with plat_cpu2_gave_up's reason (2ND MISREAD, LATE, BARRED, FAULTED, SILENT).
+- Expected on the FM-1, if the memory keeps up with both cores at once: SWARM ~38 % to the mid-20s, WOBBLE 32 % to
+  the high teens, ORIGIN about the same (mono, 1+1: the second core takes one voice of each). Not measured yet.
 
 ## Readings from Andy's FM-1 (SETUP's CPU)
 - 0.1: ORIGIN 28 %, SWARM 54 %. 0.1.1: ORIGIN 13 %, his SWARM (8+8, lots of detune) 36 %. 0.1.2 after a patch
@@ -164,16 +192,12 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
 ## Not done yet (next steps, in order)
 1. Still to hear from Andy: whether the SHAPE editor feels right by hand (K1's points and +, the tools), and
    whether the black-key destination set suits him.
-2. Phase 3 (FILTH), first making room: SWARM at 38-40 % and WOBBLE at 32 % before any warp, shaper or effect. The
-   design doc's plan: the second core takes oscillator B's voices or the FX (base/docs/SECOND-CORE.md: cpu2 = true,
-   cpu2_fallback = true, one job a block, back within 8 ms; some FM-1s misread memory on the second core, so the
-   voice must still run on one core, with the guard). Osc B: render_steps split into a control pass over the
-   block's 16 steps (mov_step, the destinations, increments, gains, filter coefficients), then the oscillators (A
-   here, B as the job, each into its own bus), then the chain. The FX: a job a block behind the voice (2.9 ms).
-   Measure one core against two on the FM-1, then the eight warps (WARP, AMOUNT on OSC A/B; the WARP, WARP A/B
-   destinations), the eight shaping algorithms at 2x (SHAPE, SHAPER MIX), NOTCH, COMB and FORMANT (MORPH), then
-   DIRT, PHASER, CHORUS, SQUASH, EQ and REVERB, and the patches that need them (RAVE, GROWL, TALKER, METAL TUBE,
-   SYNC TEAR, BITE, NEURO, FILTH; WAREHOUSE's PHASER) with new PT_ numbers and their places in ORDER.
+2. Phase 3 (FILTH): the room is built (above); Andy's 0.2.1 readings show how much it made. Then the eight warps
+   (WARP, AMOUNT on OSC A/B; the WARP, WARP A/B destinations: in osc_pass, per voice; FM and RM pair A voice k with
+   B voice k, on one core), the eight shaping algorithms at 2x (SHAPE, SHAPER MIX: in chain_pass), NOTCH, COMB and
+   FORMANT (MORPH), then DIRT, PHASER, CHORUS, SQUASH, EQ and REVERB (the FX could be a job a block behind the voice,
+   2.9 ms, if the first core is the busier), and the patches that need them (RAVE, GROWL, TALKER, METAL TUBE, SYNC
+   TEAR, BITE, NEURO, FILTH; WAREHOUSE's PHASER) with new PT_ numbers and their places in ORDER.
 3. Phase 4 (SAMPLES AND PRINT), phase 5 (RELEASE), as the design doc's build plan says.
 4. Polish: changing the filter type while a note sounds jumps (the states reset): a few ms' crossfade. The
    emulator's screen-reader voice needs fm1-reader next to fm1-base (build.py copies it when found).
