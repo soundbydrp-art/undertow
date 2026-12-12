@@ -415,3 +415,40 @@ expect moved 0
 turn PRESET -2
 wait 30
 said 06 TECHSTEP
+# CORES (SETUP's K1): two at the start; 1 stops the second core at once; 2 again only at the next start (kept by
+# SAVE, with the settings)
+tap GLO
+tap GLO
+wait 30
+expect page 18
+expect cores 2
+turn K1 -1
+wait 30
+said ONE CORE
+expect cores 1
+key 7 down
+wait 300
+key 7 up
+wait 200
+turn K1 1
+wait 30
+said TWO CORES AT THE NEXT START
+expect cores 1
+turn K1 -1
+wait 30
+tap SAVE
+wait 300
+reboot
+wait 900
+expect cores 1
+tap GLO
+tap GLO
+wait 30
+turn K1 1
+wait 30
+said TWO CORES AT THE NEXT START
+tap SAVE
+wait 300
+reboot
+wait 900
+expect cores 2

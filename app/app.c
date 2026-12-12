@@ -206,7 +206,8 @@ typedef struct {
     uint8_t bpm;                         /* the bassline's tempo, 60..200 */
     int8_t tune;                         /* cents, -50..50 */
     int8_t press;                        /* PRESSURE: the keys' pressure, -5 .. 5 (0 as measured) */
-    uint8_t rsv[2];
+    uint8_t cores;                       /* CORES: 2, or 1 (the second core off); 0 in 0.2's sessions: 2 */
+    uint8_t rsv[1];
 } session_t;
 typedef struct {                         /* 0.1's settings, with its patches in them */
     uint32_t magic;
@@ -237,7 +238,7 @@ static int dirty(void)                   /* the SAVE light: the patch or a setti
                                           * picked is kept by SAVE too, but picking one does not light it) */
 {
     return patch_dirty() || ses.oct != disk.oct || ses.chan != disk.chan || ses.bpm != disk.bpm ||
-           ses.tune != disk.tune || ses.press != disk.press;
+           ses.tune != disk.tune || ses.press != disk.press || ses.cores != disk.cores;
 }
 
 static void session_defaults(void)
@@ -249,13 +250,15 @@ static void session_defaults(void)
     ses.bpm = 172;
     ses.tune = 0;
     ses.press = 0;
-    ses.rsv[0] = ses.rsv[1] = 0;
+    ses.cores = 2;
+    ses.rsv[0] = 0;
 }
 
 static int session_ok(void)
 {
     return ses.slot < NPATCH && ses.oct >= OCT_LO && ses.oct <= OCT_HI && ses.chan <= 16u && ses.bpm >= 60u &&
-           ses.bpm <= 200u && ses.tune >= -50 && ses.tune <= 50 && ses.press >= -5 && ses.press <= 5;
+           ses.bpm <= 200u && ses.tune >= -50 && ses.tune <= 50 && ses.press >= -5 && ses.press <= 5 &&
+           ses.cores <= 2u;
 }
 
 /* 0.1's settings: each saved patch into its slot (its sound as it was: no movement), then the settings as 0.2's.
@@ -293,6 +296,7 @@ static void session_load(void)
              session_ok();
     if (!ok && session_migrate()) ok = 1;
     if (!ok) session_defaults();
+    if (ses.cores != 1u) ses.cores = 2u;   /* (0.2's: two) */
     disk = ses;
     for (i = 0; i < NPATCH; i++) {
         saved[i] = plat_store_load(OBJ_PATCH0 + i, &bank[i], sizeof bank[i]) == (int)sizeof bank[i] &&
@@ -682,7 +686,7 @@ static void controls(uint32_t page, ctl_t c[4])
         ctl_set(&c[3], "VELOCITY", FM_PCT, 0, 100, &P.velo);
         break;
     case PG_SETUP:
-        ctl_set(&c[0], "CLOCK", FM_DEAD, 0, 1, 0);
+        ctl_set(&c[0], "CORES", FM_NUM, 1, 2, &ses.cores);   /* (CLOCK, when it comes, wants a home) */
         ctl_set(&c[1], "BPM", FM_NUM, 60, 200, &ses.bpm);
         ctl_set(&c[2], "PRESSURE", FM_NUM, -5, 5, &ses.press);   /* the keys': + full pressure with less lean */
         c[2].sgn = 1;
@@ -1593,6 +1597,8 @@ static void draw_setup(uint16_t ac)
     } else if (why && why < 6u) {
         text_cat(t, "  ");
         text_cat(t, CORE_WHY[why]);
+    } else if (ses.cores == 2u) {
+        text_cat(t, "  2 AT NEXT START");
     }
     row(116, "CORES", t, two || !why ? UC_TXT : RGB(255, 120, 100));
     int_text((int32_t)midi_seen, t);
@@ -1634,9 +1640,10 @@ void app_init(void)
 {
     uint32_t k;
     dsp_init();
-    two_cores = plat_cpu2_set(1) == 0;   /* the second core: half the voices and the right channel (else one) */
-    dsp_cores(two_cores);
     session_load();
+    two_cores = ses.cores == 2u && plat_cpu2_set(1) == 0;   /* the second core: half the voices and the right
+                                                            * channel (else one) */
+    dsp_cores(two_cores);
     P = *stored(ses.slot);
     for (k = 0; k < NKEYS; k++) ui.key_note[k] = -1;
 }
@@ -1646,6 +1653,25 @@ void app_ui_init(void)
     touch_on(1);                             /* velocity from the keys */
     lcd_fill(0, 0, 240, 240, UC_BG);
     ui.r_head = ui.r_main = ui.r_foot = 1;
+}
+
+/* CORES turned to 1: the second core off now (until the next start, or for good once saved); turned back to 2, it
+ * starts at the next start (it can only start then) */
+static void cores_poll(void)
+{
+    static uint8_t was = 0;
+    if (!was) was = ses.cores;
+    if (ses.cores == was) return;
+    was = ses.cores;
+    if (ses.cores == 1u) {
+        if (two_cores && plat_cpu2_on()) {
+            dsp_cores(0);                /* (the render first: it stops handing jobs over) */
+            plat_cpu2_set(0);
+        }
+        app_say("ONE CORE", "");
+    } else if (!(two_cores && plat_cpu2_on())) {
+        app_say("TWO CORES", "AT THE NEXT START");
+    }
 }
 
 /* PRESS from the keys: the sounding note's key, while it is down (F3 to C5 sense it); PRESSURE's sensitivity */
@@ -1667,6 +1693,7 @@ void app_frame(void)
     uint32_t now = plat_ms(), i, lit = 0, sig;
     input();
     press_poll();
+    cores_poll();
     speak();
     save_hold(now);
     for (i = 0; i < 4u; i++)                 /* a footer cell's light goes out */
@@ -1709,6 +1736,7 @@ int app_expect(const char *what, int *got)
 {
     if (!strcmp(what, "page")) *got = ui.page;
     else if (!strcmp(what, "patch")) *got = (int32_t)place_of(ses.slot);   /* its place in PRESETS */
+    else if (!strcmp(what, "cores")) *got = two_cores && plat_cpu2_on() ? 2 : 1;   /* the cores rendering */
     else if (!strcmp(what, "note")) *got = dv.held;
     else if (!strcmp(what, "dirty")) *got = dirty();
     else if (!strcmp(what, "oct")) *got = ses.oct;
