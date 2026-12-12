@@ -42,6 +42,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TITLE: UNDERTOW                                  # <- yours
+          # the release's notes open with this (a release made on the website gets it too): <- yours
+          INSTALL: "**Install it on your FM-1:** https://soundbydrp-art.github.io/undertow/install/ (the page offers this release once its build is done, a few minutes after publishing). Try it in the browser: https://soundbydrp-art.github.io/undertow/emu/"
         run: |
           set -euo pipefail
           if [[ "$GITHUB_REF" != refs/tags/* ]]; then exit 0; fi
@@ -58,9 +60,13 @@ jobs:
                 || { echo 'Refusing to rebuild a public release'; exit 1; }
               gh release edit "$GITHUB_REF_NAME" --draft=true "${flags[@]}"
             fi
+            body=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)
+            if [[ "$body" != *"/install/"* ]]; then
+              gh release edit "$GITHUB_REF_NAME" --notes "$INSTALL${body:+$'\n\n'$body}"
+            fi
           else
             gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
-              --title "$TITLE $version" --generate-notes "${flags[@]}"
+              --title "$TITLE $version" --notes "$INSTALL" --generate-notes "${flags[@]}"
           fi
 
   firmware:

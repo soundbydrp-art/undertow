@@ -1,28 +1,32 @@
 # UNDERTOW
 
+**[Install it on your FM-1](https://soundbydrp-art.github.io/undertow/install/)** · [try it in the
+browser](https://soundbydrp-art.github.io/undertow/emu/) · [the manual](https://soundbydrp-art.github.io/undertow/manual/)
+· [the audio tour](https://soundbydrp-art.github.io/undertow/audio/undertow-tour.mp3)
+
+The install page always offers the newest release. After you publish one, give it about three minutes: the release
+builds, signs itself and then updates the page.
+
 A Reese bass firmware for the M-VAVE FM-1, from the 1988 classic to filthy neuro. Two oscillators of up to eight
-unison voices each beat against each other, with a sub, noise, a saturating ladder filter and glide, and every page
-draws what it controls.
+unison voices each beat against each other, with a sub, noise, a saturating ladder filter and glide. Two envelopes
+and two LFOs you draw point by point move it all through a mod matrix on the black keys, and every page draws what
+it controls.
 
 ![UNDERTOW's PERFORM page](app/docs/img/perform.png)
 
-**Status: 0.1, phase 1 (the voice).** Plays in the browser emulator and the host simulator; the device package is
-built by GitHub Actions and is being tested on an FM-1. The mod matrix on the black keys, drawn envelopes and LFOs,
-the shaping algorithms, the effects, samples and PRINT come in the next phases (see the design doc).
-
-- Try it in the browser: https://soundbydrp-art.github.io/undertow/emu/ (once GitHub Pages is on: Settings > Pages,
-  main, /docs)
-- The manual: [app/docs/MANUAL.md](app/docs/MANUAL.md)
-- The audio tour: [docs/audio/undertow-tour.mp3](docs/audio/undertow-tour.mp3)
+**Status: 0.2, phases 1 and 2 (the voice and the movement).** Phase 3 (the warps, shapers, filters and effects) has
+begun: the render runs on both of the FM-1's cores. Samples and PRINT come after (see the design doc).
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `app/dsp.c`, `app/dsp.h` | The voice: band-limited wave tables, unison, the beat, sub and noise, the SOFT shaper, the LP24 ladder and the LP12/BP/HP state-variable filter at 88.2 kHz, the half-band decimator, the AMP envelope, glide and legato |
-| `app/app.c`, `app/app.h` | The app: pages, controls, patches and the session, the bassline, MIDI, the screen |
+| `app/dsp.c`, `app/dsp.h` | The voice: band-limited wave tables, unison, the beat, sub and noise, the SOFT shaper, the LP24 ladder and the LP12/BP/HP state-variable filter at 88.2 kHz, the half-band decimator, the AMP envelope, glide and legato; the movement's render; the passes the two cores share |
+| `app/mod.c`, `app/mod.h` | The movement: drawn shapes, stock shapes, the SHAPE page's tools, the matrix's names and laws |
+| `app/app.c`, `app/app.h`, `app/move_ui.c` | The app: pages, controls, patches and the session, the bassline, MIDI, the screen; the SHAPE, TIMING and MOD pages |
 | `app/fm1.toml` | Build settings and firmware.json's fields |
-| `app/tests/basic.txt` | Host simulator checks (86) |
+| `app/tests/basic.txt`, `migrate.txt` | Host simulator checks (153), and 0.1's store moving over (20) |
+| `app/tests/clicks.c`, `movement.c`, `cores.c` | The voice alone: clicks at note changes, the movement, two cores against one |
 | `app/tests/screens.txt`, `app/tests/tour.txt` | The manual's screenshots; the audio tour |
 | `app/docs/MANUAL.md`, `app/site/` | The manual; the site's front page (release and preview) |
 | `app/HANDOFF.md` | Where the work stands, for picking it up |
@@ -41,7 +45,8 @@ From the repository's root, with the submodules (`git submodule update --init --
 
 The firmware itself (`app/build/undertow.fwsc`) needs the JieLi toolchain and the AC79 SDK, which the shared FM-1
 builder has: on GitHub, Actions > Build and attest firmware > Run workflow, then download the run's `packages`
-artifact. A pushed tag `vX.Y` builds, tests, signs and publishes a release.
+artifact. A release made on GitHub's website (Releases > Draft a new release, a new tag `vX.Y` or `vX.Y-beta`) builds,
+tests, signs and publishes itself, then updates the site and its install page.
 
 ## Licence
 
