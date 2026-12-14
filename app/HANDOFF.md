@@ -1,8 +1,9 @@
 # UNDERTOW — handoff
 
-Paste this into a new session to resume. Last updated 2026-12-12 (phase 3 has begun with room: the render runs in
-passes and the second core takes about half the voices and the right channel; 0.2.1-beta measured on Andy's FM-1;
-0.2.2-beta released; 0.2.3-beta, with SETUP's CORES, ready for an A/B of ORIGIN's extra 5 %; then the warps).
+Paste this into a new session to resume. Last updated 2026-12-14 (phase 3 has begun with room: the render runs in
+passes and the second core takes about half the voices and the right channel. ORIGIN's extra ~6 % since 0.1.2 is in
+the app's render (not the idle second core); 0.2.4-beta, with a CPU page timing each part, is ready for Andy to
+read; then trim what it shows, then the warps).
 
 ## What it is
 Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
@@ -41,10 +42,18 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   at once: plat_cpu2_set(0), dsp_cores(0); 2 starts it at the next start; the session's cores byte, 0.2's 0 read as
   2; SAVE keeps it). Link:
   https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.3-beta&target=main&title=UNDERTOW+0.2.3-beta&prerelease=1
-  The A/B asked for: ORIGIN at CORES 2, then 1 (idle second core off); SWARM at 1 (what the second core is worth).
-  ORIGIN back to ~13 % at 1 = the idle second core slows the first (raise a pause in fm1_cpu1_main's loop
-  upstream); still 18 % = the passes cost more on the FM-1 (shrink their footprint: quarter blocks). CLOCK lost its
-  place on SETUP's K1 (it was a dash): it needs a home when it comes.
+  The A/B (Andy, 14 Dec, 0.2.3): ORIGIN 20 % at CORES 2, 19 % at CORES 1 (the idle second core costs ~1 %), and
+  SETUP's VOICE 1 % under CPU: the extra (~6 % over 0.1.2's 13 %; ORIGIN wasn't read on 0.2) is in app_render.
+  CLOCK lost its place on SETUP's K1 (it was a dash): it needs a home when it comes.
+- 0.2.4-beta: not published yet (main, 126a24b and the docs after): the CPU page (GLO, third press): each part's
+  share of the block on the first core, averaged ~0.2 s (dsp.c STAMP at each pass's end: dv.prof[DSP_PR_*];
+  app_render's events before and limiter after: prof_ev, prof_lim), ALL and CPU, CORES on K1. Link:
+  https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.4-beta&target=main&title=UNDERTOW+0.2.4-beta&prerelease=1
+  Ask for a photo of the CPU page with ORIGIN (and SWARM). Suspects: SETUP (dsp_render's block setup is XIP and
+  calls flash functions every block: stock_get and shape_valid for each shape, memcpy, env_len_s, lfo_hz, fade_s,
+  osc_layout, dsp_beat_cents, dsp_res_k: I-cache misses), CONTROL (mov_step's four shapes every step, even with no
+  routes), and the passes' block buffers. Device build of 126a24b (run 49188791453): image 170,884 B, .ram_text
+  16,812 B, RAM 58,028 B.
 - Pull before pushing after a release: site.yml pushes its own commit to main (a push from here is refused as not a
   fast-forward until rebased).
 
