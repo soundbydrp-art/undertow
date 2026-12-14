@@ -54,7 +54,11 @@ typedef struct {
     float gx[G_N];                       /* where each shape is, 0..1 (the playheads) */
     uint32_t moved;                      /* bit d: destination d has a route */
     float wait_pct;                      /* the first core's waits for the second, % of a block's time (averaged) */
+    float prof[8];                       /* each part of the render, % of a block's time (averaged): DSP_PR_* */
 } dsp_view_t;
+/* the render's parts, as the CPU page shows them (timed in an app build, with the second core's code in it) */
+enum { DSP_PR_SETUP, DSP_PR_CTL, DSP_PR_OSC, DSP_PR_OSCW, DSP_PR_CHAIN, DSP_PR_CHAINW, DSP_PR_OUT, DSP_PR_END,
+       DSP_PR_N };
 
 extern patch_t P;
 extern volatile dsp_view_t dv;

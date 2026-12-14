@@ -28,6 +28,9 @@ shot voice.png
 tap GLO
 wait 1400
 shot setup.png
+tap GLO
+wait 1400
+shot cpu.png
 key 7 up
 wait 300
 turn PRESET 7

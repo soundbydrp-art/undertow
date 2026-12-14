@@ -408,11 +408,13 @@ static inline float soft_limit(float x)
 
 static float bl[APP_BLOCK], br[APP_BLOCK], gain_now;
 static volatile uint32_t load_avg_q8, load_peak_q8;   /* the voice's share of a block's time, % x 256 */
+static float prof_ev, prof_lim;          /* the CPU page: before the voice (events, MIDI, the bassline) and after it
+                                          * (the limiter), % of a block's time, averaged */
 static void guard_block(void);
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
-    uint32_t i, t0 = plat_ticks24(), us, q;
+    uint32_t i, t0 = plat_ticks24(), t1, t2, t3, us, q;
     float gain = (float)master_q12 / 4096.0f * 8300000.0f;
     if (n > APP_BLOCK) n = APP_BLOCK;
     ev_drain();
@@ -422,14 +424,22 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     dsp_bpm((float)ses.bpm);
     dsp_wheel((float)midi_wheel / 127.0f);
     dsp_press((float)(key_press > midi_press ? key_press : midi_press) / 127.0f);
+    t1 = plat_ticks24();
     dsp_render(bl, br, n & ~7u);
+    t2 = plat_ticks24();
     for (i = n & ~7u; i < n; i++) bl[i] = br[i] = 0.0f;
     for (i = 0; i < n; i++) {
         gain_now += (gain - gain_now) * 0.004f;   /* (~5 ms: MASTER turned, no step) */
         lr[2u * i] = (int32_t)(soft_limit(bl[i] * 1.2f) * gain_now);
         lr[2u * i + 1u] = (int32_t)(soft_limit(br[i] * 1.2f) * gain_now);
     }
-    us = (plat_ticks24() - t0) / PLAT_TICKS_PER_US;
+    t3 = plat_ticks24();
+    {
+        float k = 100.0f * 44100.0f / ((float)PLAT_TICKS_PER_US * 1e6f) / (float)(n ? n : 1u);
+        prof_ev += ((float)(t1 - t0) * k - prof_ev) * 0.015f;
+        prof_lim += ((float)(t3 - t2) * k - prof_lim) * 0.015f;
+    }
+    us = (t3 - t0) / PLAT_TICKS_PER_US;
     q = us * 25600u / (n * 1000000u / 44100u);   /* % x 256 of the block's time */
     load_avg_q8 = (load_avg_q8 * 15u + q) / 16u;
     load_peak_q8 = q > load_peak_q8 ? q : load_peak_q8 - (load_peak_q8 >> 9);
@@ -480,13 +490,13 @@ static void guard_reset(void)            /* a patch change: every voice back, th
 
 /* ---------------------------------------------------------------------------------------------- the UI --- */
 enum { PG_PERFORM, PG_FILTER, PG_OSCA, PG_OSCB, PG_TUNE, PG_MIX, PG_AMP, PG_ENV1S, PG_ENV1T, PG_ENV2S, PG_ENV2T,
-       PG_LFO1S, PG_LFO1T, PG_LFO2S, PG_LFO2T, PG_MOD, PG_MOD2, PG_VOICE, PG_SETUP, NPAGE };
+       PG_LFO1S, PG_LFO1T, PG_LFO2S, PG_LFO2T, PG_MOD, PG_MOD2, PG_VOICE, PG_SETUP, PG_CPU, NPAGE };
 static const char *const PAGE_NAME[NPAGE] = {"PERFORM", "FILTER", "OSC A", "OSC B", "TUNE", "MIX", "AMP",
                                              "ENV 1 SHAPE", "ENV 1 TIMING", "ENV 2 SHAPE", "ENV 2 TIMING",
                                              "LFO 1 SHAPE", "LFO 1 TIMING", "LFO 2 SHAPE", "LFO 2 TIMING",
-                                             "MOD", "MOD 2", "VOICE", "SETUP"};
+                                             "MOD", "MOD 2", "VOICE", "SETUP", "CPU"};
 static const uint8_t PAGE_BTN[NPAGE] = {B_HOME, B_HOME, B_EDIT, B_EDIT, B_EDIT, B_EDIT, B_ENV, B_ENV, B_ENV, B_ENV,
-                                        B_ENV, B_LFO, B_LFO, B_LFO, B_LFO, B_SEL, B_SEL, B_GLO, B_GLO};
+                                        B_ENV, B_LFO, B_LFO, B_LFO, B_LFO, B_SEL, B_SEL, B_GLO, B_GLO, B_GLO};
 
 static struct {
     uint8_t page;
@@ -685,6 +695,12 @@ static void controls(uint32_t page, ctl_t c[4])
         c[2].names = PHASE_NAME;
         ctl_set(&c[3], "VELOCITY", FM_PCT, 0, 100, &P.velo);
         break;
+    case PG_CPU:                         /* (CORES here too: two against one, read on the spot) */
+        ctl_set(&c[0], "CORES", FM_NUM, 1, 2, &ses.cores);
+        ctl_set(&c[1], "", FM_DEAD, 0, 1, 0);
+        ctl_set(&c[2], "", FM_DEAD, 0, 1, 0);
+        ctl_set(&c[3], "", FM_DEAD, 0, 1, 0);
+        break;
     case PG_SETUP:
         ctl_set(&c[0], "CORES", FM_NUM, 1, 2, &ses.cores);   /* (CLOCK, when it comes, wants a home) */
         ctl_set(&c[1], "BPM", FM_NUM, 60, 200, &ses.bpm);
@@ -794,6 +810,7 @@ static void algo_info(uint32_t page, const char **label, const char **val)
     case PG_AMP: *label = "CURVE"; *val = CURVE_NAME[P.curve]; break;
     case PG_VOICE: *label = "MODE"; *val = MODE_NAME[P.mode]; break;
     case PG_SETUP: *label = "MIDI IN"; *val = CHAN_NAME[ses.chan]; break;
+    case PG_CPU: *label = "EACH PART OF A BLOCK"; *val = "2.9 MS"; break;
     default: if (!move_algo_info(page, label, val)) { *label = ""; *val = ""; } break;
     }
 }
@@ -1562,6 +1579,56 @@ static void row(int32_t y, const char *label, const char *val, uint16_t c)
     cv_text(100, y - 3, &FONT_B, val, c);
 }
 
+/* x as "12.3%" */
+static void pct1(float x, char *b)
+{
+    int32_t t = (int32_t)(x * 10.0f + 0.5f);
+    char d[4];
+    if (t < 0) t = 0;
+    int_text(t / 10, b);
+    d[0] = '.';
+    d[1] = (char)('0' + t % 10);
+    d[2] = '%';
+    d[3] = 0;
+    text_cat(b, d);
+}
+
+/* the CPU page: how long each part of the render takes on the first core, as a share of a block (2.9 ms), averaged
+ * over ~0.2 s: what the first core does, and how long it waits for the second */
+static void draw_cpu(uint16_t ac)
+{
+    static const char *const PART[10] = {"EVENTS, MIDI", "SETUP", "CONTROL", "OSCILLATORS", "  WAITING FOR 2ND",
+                                         "SHAPER, FILTER", "  WAITING FOR 2ND", "OUTPUT", "END", "LIMITER"};
+    char t[24], b[12];
+    float v[10], sum = 0.0f;
+    uint32_t i;
+    int32_t y, w;
+    v[0] = prof_ev;
+    for (i = 0; i < DSP_PR_N; i++) v[1u + i] = dv.prof[i];
+    v[9] = prof_lim;
+    chip(ac);
+    for (i = 0; i < 10u; i++) {
+        y = 34 + (int32_t)i * 11;
+        cv_text(10, y, &FONT_T, PART[i], i == 4u || i == 6u ? UC_LBL : UC_TXT);
+        pct1(v[i], t);
+        text_r(150, y, &FONT_T, t, UC_TXT);
+        w = (int32_t)(v[i] * 4.0f + 0.5f);   /* (20 % across) */
+        if (w > 76) w = 76;
+        cv_rect(156, y + 3, 76, 5, UC_GRID);
+        if (w > 0) cv_rect(156, y + 3, w, 5, ac);
+        sum += v[i];
+    }
+    t[0] = 0;
+    text_cat(t, "ALL ");
+    pct1(sum, b);
+    text_cat(t, b);
+    text_cat(t, "   CPU ");
+    int_text((int32_t)plat_cpu_pct(), b);
+    text_cat(t, b);
+    text_cat(t, "%");
+    cv_text(10, 34 + 10 * 11 + 3, &FONT_T, t, ac);
+}
+
 static const char *const CORE_WHY[6] = {"", "2ND MISREAD", "2ND LATE", "2ND BARRED", "2ND FAULTED", "2ND SILENT"};
 
 static void draw_setup(uint16_t ac)
@@ -1612,6 +1679,7 @@ static void draw_setup(uint16_t ac)
 static int animated(void)                 /* the pages that move with the sound */
 {
     return ui.page == PG_PERFORM || ui.page == PG_TUNE || ui.page == PG_FILTER || ui.page == PG_SETUP ||
+           ui.page == PG_CPU ||
            (ui.page == PG_AMP && dv.stage != ST_IDLE) || ui.page == PG_VOICE || page_g(ui.page) >= 0 ||
            page_mod(ui.page);
 }
@@ -1630,6 +1698,7 @@ static void draw_main(void)
     case PG_AMP: draw_amp(ac); break;
     case PG_VOICE: draw_voice(ac); break;
     case PG_SETUP: draw_setup(ac); break;
+    case PG_CPU: draw_cpu(ac); break;
     default: move_draw(); break;
     }
     cv_blit(0, MAIN_Y);
@@ -1711,7 +1780,7 @@ void app_frame(void)
     }
     lights();
     if (ui.r_head) { ui.r_head = 0; draw_header(); }
-    if (ui.r_main || (animated() && now - ui.main_at >= (ui.page == PG_SETUP ? 250u : 33u))) {
+    if (ui.r_main || (animated() && now - ui.main_at >= (ui.page == PG_SETUP || ui.page == PG_CPU ? 250u : 33u))) {
         ui.r_main = 0;
         draw_main();
     }

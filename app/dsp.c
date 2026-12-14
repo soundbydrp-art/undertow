@@ -971,6 +971,15 @@ PLAT_RAM_CODE __attribute__((flatten)) static void out_pass(float *l, float *r, 
 static int cores2;
 void dsp_cores(int two) { cores2 = two; }
 
+/* the CPU page's timings: a stamp at each part's end (plat_ticks24), each part's share of the block averaged over
+ * ~0.2 s (only where the platform's ticks are: an app build) */
+#if FM1B_CPU2
+static uint32_t stamp[DSP_PR_N + 1];
+#define STAMP(k) (stamp[k] = plat_ticks24())
+#else
+#define STAMP(k) ((void)0)
+#endif
+
 static void passes(float *l, float *r, uint32_t n)
 {
     int on2 = 0;
@@ -982,6 +991,7 @@ static void passes(float *l, float *r, uint32_t n)
     float hk[HB_N - 1u + 16u];
 #endif
     PLAT_FAR(ctl_pass)(n);
+    STAMP(DSP_PR_CTL + 1);
 #if FM1B_CPU2
     if (cores2 && plat_cpu2_on() && (UPPER(0) < osc[0].n || UPPER(1) < osc[1].n)) {   /* (one voice each: no job) */
         for (o = 0; o < 2u; o++)
@@ -990,6 +1000,7 @@ static void passes(float *l, float *r, uint32_t n)
     }
 #endif
     PLAT_FAR(osc_pass)(0u);
+    STAMP(DSP_PR_OSC + 1);
 #if FM1B_CPU2
     if (on2) {
         t0 = plat_ticks24();
@@ -1002,8 +1013,11 @@ static void passes(float *l, float *r, uint32_t n)
     }
 #endif
     if (!on2) PLAT_FAR(osc_pass)(1u);
-    if (K.mono) PLAT_FAR(chain_pass)(0u);
-    else {
+    STAMP(DSP_PR_OSCW + 1);
+    if (K.mono) {
+        PLAT_FAR(chain_pass)(0u);
+        STAMP(DSP_PR_CHAIN + 1);
+    } else {
         on2 = 0;
 #if FM1B_CPU2
         if (cores2 && plat_cpu2_on()) {
@@ -1014,6 +1028,7 @@ static void passes(float *l, float *r, uint32_t n)
         }
 #endif
         PLAT_FAR(chain_pass)(0u);
+        STAMP(DSP_PR_CHAIN + 1);
 #if FM1B_CPU2
         if (on2) {
             t0 = plat_ticks24();
@@ -1028,7 +1043,9 @@ static void passes(float *l, float *r, uint32_t n)
 #endif
         if (!on2) PLAT_FAR(chain_pass)(1u);
     }
+    STAMP(DSP_PR_CHAINW + 1);
     PLAT_FAR(out_pass)(l, r, n);
+    STAMP(DSP_PR_OUT + 1);
 #if FM1B_CPU2                            /* SETUP's WAITS: the share of the block's time spent waiting, over ~0.2 s */
     wait_avg += ((float)waited * (100.0f * FS / (float)PLAT_TICKS_PER_US / 1e6f) / (float)n - wait_avg) * 0.015f;
     dv.wait_pct = wait_avg;
@@ -1045,6 +1062,7 @@ void dsp_render(float *l, float *r, uint32_t n)
         dsp_render(l + NST_MAX * SB, r + NST_MAX * SB, n - NST_MAX * SB);
         return;
     }
+    STAMP(0);
     float glide_s = dsp_glide_law(P.glide), a_t = dsp_time_law(P.a, 1), d_t = dsp_time_law(P.d, 0);
     float r_t = dsp_time_law(P.r, 0), mixb = (float)P.mix / 100.0f * (FM_PI * 0.5f), dx = (float)P.drive / 100.0f;
     int mono;
@@ -1149,6 +1167,7 @@ void dsp_render(float *l, float *r, uint32_t n)
     K.mono = mono;
     osc_layout(0);
     osc_layout(1);
+    STAMP(DSP_PR_SETUP + 1);
     passes(l, r, n);
     for (o = 0; o < 2u; o++) {                           /* the filters' states: no denormals */
         for (v = 0; v < 4u; v++) lad[o].s[v] = fm_flush(lad[o].s[v]);
@@ -1168,6 +1187,12 @@ void dsp_render(float *l, float *r, uint32_t n)
     for (g = 0; g < G_N; g++) dv.gx[g] = gen[g].x * (1.0f / (float)SHP_T1);
     dv.moved = dmask;
     dv.blocks++;
+#if FM1B_CPU2
+    STAMP(DSP_PR_END + 1);
+    for (g = 0; g < DSP_PR_N; g++)
+        dv.prof[g] += ((float)(stamp[g + 1] - stamp[g]) * (100.0f * FS / (float)PLAT_TICKS_PER_US / 1e6f) /
+                       (float)n - dv.prof[g]) * 0.015f;
+#endif
 }
 
 void dsp_bpm(float bpm) { bpm_v = fm_clampf(bpm, 20.0f, 300.0f); }

@@ -38,7 +38,7 @@ One rule runs the panel: **SELECT** picks the page, **ALGORITHM** picks the kind
 | LFO | LFO 1 SHAPE, then LFO 1 TIMING, LFO 2 SHAPE and LFO 2 TIMING |
 | SEL | MOD, then MOD 2 |
 | SEL, held, and a black key | MOD with that key's destination, from any page |
-| GLO | VOICE, then SETUP |
+| GLO | VOICE, then SETUP and CPU |
 | SAVE | Saves the patch (with its shapes and matrix) and the settings. Lit while there's something to save |
 | SAVE, held | Brings back the factory version of the patch (not saved until you press SAVE) |
 | PLAY | Plays a two-bar bassline in the patch, round and round, until you press it again |
@@ -179,6 +179,14 @@ switch it off.
 
 **CORES** on K1 chooses: 1 stops the second core at once, and 2 starts it again at the next switch-on (it can only
 start then). SAVE keeps the choice. Either way the sound is the same; only the CPU changes.
+
+### CPU (GLO, third press)
+
+How the first core spends each block of 2.9 ms, part by part, as a share of that time: the events and MIDI, the
+block's setup, the control (the movement, the oscillators' settings), the oscillators, the wait for the second
+core's voices, the shaper and filter, the wait for the second core's right channel, the output, the block's end and
+the limiter. ALL is their sum, beside the CPU figure from SETUP. CORES is on K1 here too, so you can compare one core
+with two on the spot.
 
 | ALGORITHM | K1 | K2 | K3 | K4 |
 | --- | --- | --- | --- | --- |
