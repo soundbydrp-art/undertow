@@ -4,8 +4,9 @@
 browser](https://soundbydrp-art.github.io/undertow/emu/) · [the manual](https://soundbydrp-art.github.io/undertow/manual/)
 · [the audio tour](https://soundbydrp-art.github.io/undertow/audio/undertow-tour.mp3)
 
-The install page always offers the newest release. After you publish one, give it about three minutes: the release
-builds, signs itself and then updates the page.
+The install page always offers the newest release. After you publish one, give it about four minutes: the release
+builds, signs itself and then updates the page. The line above the Install button names the version it will install;
+if it still shows the last one, reload the page (Ctrl+Shift+R, or Cmd+Shift+R on a Mac, skips the browser's copy).
 
 A Reese bass firmware for the M-VAVE FM-1, from the 1988 classic to filthy neuro. Two oscillators of up to eight
 unison voices each beat against each other, with a sub, noise, a saturating ladder filter and glide. Two envelopes
