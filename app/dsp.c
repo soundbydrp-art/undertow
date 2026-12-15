@@ -645,8 +645,11 @@ static inline __attribute__((always_inline)) uint32_t warp_quant(uint32_t ph, ui
 
 /* the step's oscillator at hz into e: each voice's increment, the table for the highest voice, the gains in Q15 with
  * the table's own scale and A-B (go) folded in (at most ~0.85: room under 1); WARP's numbers for AMOUNT wa */
-static void osc_step(uint32_t o, float hz, float go, float dk, float wk, float wa, float mr, ostep_t *e)
-/* dk, wk: DETUNE, WIDTH moved (0..1), or -1 (the layout's); mr: the other oscillator's pitch over this one's (FM's) */
+static inline __attribute__((always_inline)) void osc_step(uint32_t o, float hz, float go, float dk, float wk, float wa,
+                                                           float mr, ostep_t *e)
+/* dk, wk: DETUNE, WIDTH moved (0..1), or -1 (the layout's); mr: the other oscillator's pitch over this one's (FM's).
+ * (always_inline: the render's RAM code and the screen's both call it, and the device's flatten inlines only a
+ * function called once) */
 {
     osc_t *q = &osc[o];
     uint32_t v, L, w = P.wave[o] < W_N ? P.wave[o] : 0u, wm = wa > 0.0f && P.warp[o] < WP_N ? 1u + P.warp[o] : 0u;

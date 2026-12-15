@@ -97,14 +97,31 @@ tracks the pitch exactly. The cutoff is as set at C2 and moves from there.
 
 ![OSC A with eight unison voices fanned out by DETUNE](img/osc-a-swarm.png "OSC A")
 
-One cycle of the wave, with its unison voices fanned out by DETUNE and brighter or dimmer by BLEND.
+One cycle of the wave as its WARP bends it, with its unison voices fanned out by DETUNE and brighter or dimmer by
+BLEND. While the matrix moves WARP, the picture moves with it.
 
 | ALGORITHM | K1 | K2 | K3 | K4 |
 | --- | --- | --- | --- | --- |
-| SAW, SQUARE, TRIANGLE, SINE or PULSE | WARP (later) | AMOUNT (later) | VOICES | DETUNE |
+| SAW, SQUARE, TRIANGLE, SINE or PULSE | WARP | AMOUNT | VOICES | DETUNE |
+
+**WARP** bends each voice's cycle before it sounds, and **AMOUNT** sets how far: at 0 the wave plays as it is.
+
+![OSC A: ORIGIN's saw with FM at 60, B's saw bending its phase](img/osc-a-warp.png "OSC A, FM")
+
+| WARP | What AMOUNT does |
+| --- | --- |
+| SYNC | Hard sync: a second wave inside, from the same pitch up to 16 times it, starting over with every cycle. The scream of a sync sweep |
+| BEND | Pushes the cycle's shape toward its start, smoothly: a softer, vowel-like change |
+| PWM | Squeezes the whole cycle into less and less of the time, down to a tenth, with silence after it. On SQUARE it's pulse width |
+| MIRROR | Plays forward, then turns back before the cycle ends: from the wave toward a triangle of it |
+| QUANT | Cuts the cycle into steps, from 4096 down to 2: grit, then a crushed square |
+| PD | Phase distortion, as Casio's CZ: half the cycle squeezed into the first part, brighter as it rises |
+| FM | The other oscillator bends this one's phase, at its own pitch (B PITCH and BEAT count). It works with A - B all the way over, too: then the other one is heard only through this |
+| RM | Ring modulation: this oscillator times the other. With the beat between them, a slow throb |
 
 **VOICES** stacks 1 to 8 unison voices. **DETUNE** spreads them: fine near zero, wide at the top, with the outer
-voices up to 40 cents away. The waves are band-limited, so high notes stay clean.
+voices up to 40 cents away. The waves are band-limited, so high notes stay clean, and the warps keep most of that:
+where one speeds part of the cycle up, it plays a smoother table there. QUANT's steps are rough on purpose.
 
 ### TUNE (EDIT, third press)
 
@@ -310,7 +327,7 @@ they move. Hold **SEL** and press a black key on any page to go straight there.
 | F#3 | PITCH | G#4 | SHAPE (later) |
 | G#3 | BEAT | A#4 | CUTOFF |
 | A#3 | DETUNE | C#5 | RES |
-| C#4 | WARP (later) | D#5 | MORPH (later) |
+| C#4 | WARP | D#5 | MORPH (later) |
 | D#4 | A - B | F#5 | LEVEL |
 | F#4 | DRIVE | | |
 
@@ -320,6 +337,7 @@ Every destination, with what +100 does:
 | --- | --- | --- |
 | PITCH | PITCH, PITCH A, PITCH B | Up two octaves: the whole voice with its sub, oscillator A, or oscillator B |
 | OSCILLATORS | BEAT, DETUNE, WIDTH | The knob's whole range |
+| OSCILLATORS | WARP, WARP A, WARP B | AMOUNT's whole range: both oscillators, A or B |
 | MIX | A - B, SUB, NOISE | The knob's whole range |
 | SHAPER | DRIVE | The knob's whole range |
 | FILTER | CUTOFF | Up ten octaves |
@@ -328,8 +346,8 @@ Every destination, with what +100 does:
 | OUTPUT | PAN | Hard right; −100 hard left |
 | LFOS | LFO 1 RATE, LFO 2 RATE | Sixteen times as fast; −100 sixteen times as slow |
 
-A negative depth moves the other way. WAVE A, WAVE B, WARP, WARP A, WARP B, SHAPE, SHAPER MIX, MORPH, DIRT, PHASER,
-SQUASH and REVERB are in the list already and say IN A LATER BUILD; they come with the next builds.
+A negative depth moves the other way. WAVE A, WAVE B, SHAPE, SHAPER MIX, MORPH, DIRT, PHASER, SQUASH and REVERB are
+in the list already and say IN A LATER BUILD; they come with the next builds.
 
 ![MOD 2: WOBBLE's LFO 1 RATE, with the mod wheel on it at +50](img/mod2.png "MOD 2")
 

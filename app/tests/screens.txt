@@ -111,3 +111,16 @@ wait 30
 turn K4 40
 wait 1400
 shot lfo2-yours.png
+# WARP: ORIGIN's OSC A with FM at 60 (B's saw bending A's phase), held
+turn PRESET -6 200
+wait 50
+tap EDIT
+wait 30
+turn K1 6 100
+turn K2 60 100
+wait 30
+key 7 down 110
+wait 1400
+shot osc-a-warp.png
+key 7 up
+wait 300
