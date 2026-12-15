@@ -2,8 +2,8 @@
 
 Paste this into a new session to resume. Last updated 2026-12-15 (phase 3 is under way: the render runs in passes
 on two cores; 0.2.5-beta trimmed it (ORIGIN 16 % on one core, SWARM 23 % on two); the eight warps are built (WARP and
-AMOUNT on OSC A and B, WARP, WARP A and B in the matrix) and 0.2.6-beta is ready for Andy to publish and try.
-Next: the shapers).
+AMOUNT on OSC A and B, WARP, WARP A and B in the matrix) and 0.2.6-beta is published (its first build failed on a
+flaky download; rerun). Next: the shapers).
 
 ## What it is
 Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
@@ -57,8 +57,14 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.5-beta&target=main&title=UNDERTOW+0.2.5-beta&prerelease=1
   Device build of d826ac6 (devcheck run 49511333367): image 175,744 B, .ram_text 20,520 B of 32,768 (app RAM code
   16,836 B in 7 functions, none calling out), RAM 60,992 B; no 64-bit multiply beside a load; no soft-float helpers.
-- 0.2.6-beta: ready, not published (main, from 6c78105 and the docs after). The eight warps (below, "The warps").
-  Link: https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.6-beta&target=main&title=UNDERTOW+0.2.6-beta&prerelease=1
+- 0.2.6-beta (published 15 Dec, 20:51 UTC, from 5c8344e; run 49521006536 attempt 2, site run 49644376330,
+  c792245): undertow-0.2.6-beta.fwsc sha256 eb47f3a0...cd5a1feb3, FM-1_74000206. The eight warps (below, "The
+  warps"). Andy published it at 10:40; the build failed cloning the AC79 SDK from gitee.com (TLS dropped, three
+  tries), so prepare's draft stayed a draft; he published again at 10:44, which made a second, empty release with the
+  same tag. Fixed at 20:48: rerun-failed-jobs through the API (allowed from this session), and Andy deleted the empty
+  one before verify ran. (Two releases on one tag break the flow: softprops' upload takes the first in the list, the
+  draft; gh release edit and download take the published one by its tag.) If a build fails again: rerun it the same
+  way, and tell Andy not to publish again while it's a draft.
   Device build of 6c78105 (devcheck run 49520006283): image 181,340 B, .ram_text 22,628 B of 32,768 (app RAM code
   18,944 B; bebc95a's ctl_pass held osc_step twice, 3,608 instructions, now one call in a loop, 3,014), RAM 63,264
   B; no 64-bit multiply beside a load; no calls out of RAM. A demo of the warps (ORIGIN at CUTOFF 70, each warp's AMOUNT swept up and
@@ -300,7 +306,7 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   loops 17 and 20.5. A warped voice costs about twice a plain one.
 
 ## Not done yet (next steps, in order)
-1. Andy publishes 0.2.6-beta and tries the warps (and the CPU page with a warp on SWARM). Kept in reserve for when
+1. Andy tries 0.2.6-beta's warps (and the CPU page with a warp on SWARM). Kept in reserve for when
    phase 3's effects need room: a cheaper half-band (a polyphase IIR, ~1 % a channel, not the same bits).
 2. Still to hear from Andy: whether the SHAPE editor feels right by hand (K1's points and +, the tools), and
    whether the black-key destination set suits him.
