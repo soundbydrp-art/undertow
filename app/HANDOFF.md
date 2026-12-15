@@ -1,9 +1,9 @@
 # UNDERTOW — handoff
 
-Paste this into a new session to resume. Last updated 2026-12-14 (phase 3 has begun with room: the render runs in
-passes and the second core takes about half the voices and the right channel. ORIGIN's extra ~6 % since 0.1.2 is in
-the app's render (not the idle second core); 0.2.4-beta, with a CPU page timing each part, is ready for Andy to
-read; then trim what it shows, then the warps).
+Paste this into a new session to resume. Last updated 2026-12-15 (phase 3 has begun with room: the render runs in
+passes and the second core takes about half the voices and the right channel. Andy's CPU page photos (0.2.4) showed
+where ORIGIN's 19.6 % goes; 0.2.5-beta trims control, output, setup and the limiter, the same sound to the bit, and
+is ready for him to publish and read; then the warps).
 
 ## What it is
 Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
@@ -45,15 +45,17 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   The A/B (Andy, 14 Dec, 0.2.3): ORIGIN 20 % at CORES 2, 19 % at CORES 1 (the idle second core costs ~1 %), and
   SETUP's VOICE 1 % under CPU: the extra (~6 % over 0.1.2's 13 %; ORIGIN wasn't read on 0.2) is in app_render.
   CLOCK lost its place on SETUP's K1 (it was a dash): it needs a home when it comes.
-- 0.2.4-beta: not published yet (main, 126a24b and the docs after): the CPU page (GLO, third press): each part's
-  share of the block on the first core, averaged ~0.2 s (dsp.c STAMP at each pass's end: dv.prof[DSP_PR_*];
-  app_render's events before and limiter after: prof_ev, prof_lim), ALL and CPU, CORES on K1. Link:
-  https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.4-beta&target=main&title=UNDERTOW+0.2.4-beta&prerelease=1
-  Ask for a photo of the CPU page with ORIGIN (and SWARM). Suspects: SETUP (dsp_render's block setup is XIP and
-  calls flash functions every block: stock_get and shape_valid for each shape, memcpy, env_len_s, lfo_hz, fade_s,
-  osc_layout, dsp_beat_cents, dsp_res_k: I-cache misses), CONTROL (mov_step's four shapes every step, even with no
-  routes), and the passes' block buffers. Device build of 126a24b (run 49188791453): image 170,884 B, .ram_text
-  16,812 B, RAM 58,028 B.
+- 0.2.4-beta (published 14 Dec, 01:17 UTC; run 49190399658, site run 49190690827, d8b32b7): the CPU page (GLO,
+  third press): each part's share of the block on the first core, averaged ~0.2 s (dsp.c STAMP at each pass's end:
+  dv.prof[DSP_PR_*]; app_render's events before and limiter after: prof_ev, prof_lim), ALL and CPU, CORES on K1.
+  Andy's first "nothing was added when glo pressed" (01:18) was 0.2.3 reinstalled: the install page offered 0.2.4
+  only from ~01:18. His photos (15 Dec, both at CORES 1) are under Readings.
+- 0.2.5-beta: ready, not published (main: d826ac6, the docs after). The voice cheaper on the first core, the same
+  sound to the bit (below, "How it is kept cheap (0.2.5)"); at one core the CPU page's two waiting rows read 2ND
+  HALF, HERE; the manual's CPU section moved after SETUP's table (0.2.4 put it in the middle of SETUP's). Link:
+  https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.5-beta&target=main&title=UNDERTOW+0.2.5-beta&prerelease=1
+  Device build of d826ac6 (devcheck run 49511333367): image 175,744 B, .ram_text 20,520 B of 32,768 (app RAM code
+  16,836 B in 7 functions, none calling out), RAM 60,992 B; no 64-bit multiply beside a load; no soft-float helpers.
 - Pull before pushing after a release: site.yml pushes its own commit to main (a push from here is refused as not a
   fast-forward until rebased).
 
@@ -62,7 +64,9 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   movement's types, stock shapes, tools, names and laws (o2 unit; mod.h's per-step helpers are inline for the RAM
   render). `app/app.c` — pages, controls, patches, session, bassline, MIDI, drawing; it includes `app/move_ui.c`
   (the SHAPE, TIMING and MOD pages). `app/app.h`, `app/fm1.toml`, `app/words.tsv`.
-- Tests: `app/tests/basic.txt` (144 checks in the simulator), `migrate.txt` with `ut01-store.img` (a 1 MiB flash
+- Tests: `app/tests/same.c` with `tests/same_as.sh [REV]` (the voice against another revision's, float for float, on
+  one core and two: for render work that must not change the sound), `app/tests/basic.txt` (156 checks in the
+  simulator), `migrate.txt` with `ut01-store.img` (a 1 MiB flash
   saved by 0.1.2's simulator: 20 checks), `clicks.c` (note-change clicks), `movement.c` (20 checks on the engine),
   `cores.c` (the render on two cores against one, to the bit, 3 ways the second core can behave), `screens.txt` (the
   manual's shots into app/docs/img), `tour.txt` (the audio tour). `tests/run_tests.sh` runs them.
@@ -159,6 +163,10 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   SETUP's CORES row: 2 with WAITS (the first core's waits for the second, % of the block's time, ~0.2 s average:
   plat_ticks24 around plat_cpu2_wait in passes), or 1 with plat_cpu2_gave_up's reason (2ND MISREAD, LATE, BARRED,
   FAULTED, SILENT).
+- Since 0.2.5: with one voice each (UPPER == n for both oscillators: one_bus) the second core's buses are neither
+  cleared nor summed; a mono block's chain is filt_pass (the first core: buses, sub, noise, SOFT, the filter, into
+  hb[0]) then the half-band's outputs shared (dec_pass: 0 the first half here, 1 the second as a job, 2 all), then
+  next_pass (the history moved on). A dropped job's half is done again here (it writes only its outputs).
 - Measured on 0.2.1 (Andy, 12 Dec): SWARM 27 % (0.2: 38-40), WOBBLE 23 % (32), ORIGIN 18 % (13). 0.2.1 gave the
   second core voices [n/2, n): with one voice each, both of ORIGIN's voices went to it while the first core waited.
   A model that fits SWARM and WOBBLE: the second core ~1.27x slower at the same work (contention on the shared
@@ -175,6 +183,15 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
 - 0.1: ORIGIN 28 %, SWARM 54 %. 0.1.1: ORIGIN 13 %, his SWARM (8+8, lots of detune) 36 %. 0.1.2 after a patch
   reload: his SWARM 38 % at 8+8, 28 % at 8+1: ~1.4 % a unison voice. No dropouts. The guard gives voices back after
   2 s calm (since 0.2; before, only on a patch change).
+- 0.2.4's CPU page (15 Dec, photos, both at CORES 1, % of a block): ORIGIN held: events 0.0, setup 0.8, control
+  3.7, oscillators 2.0 (+0.2 for the empty second bus), shaper/filter 8.2 (mono, LP24, no drive), output 2.5, end
+  0.0, limiter 1.8; ALL 19.6, CPU 19. SWARM: setup 0.8, control 4.6, oscillators 9.1 + 9.1, shaper/filter 6.8 +
+  6.8, output 3.4, end 0.1, limiter 1.7; ALL 42.4, CPU 42 (0.2's single loop read 38-40: the passes cost a little
+  on one core). The FM-1's cost model that fits these: a float operation ~4-5 cycles (each waits for the last),
+  other instructions ~1-2; 1 % of a block is ~10,450 cycles. The half-band is 44 float operations an output (~2.7 %
+  a channel plus ~0.4 % for moving its history every step, until 0.2.5), the ladder 39 a sample with one divide
+  (~5 %), the output stage ~30 an output (0.2.4), the limiter ~150 cycles a frame (a call per sample).
+  Expected on 0.2.5 (estimates): ORIGIN ~13-15 % on one core, a little less on two; SWARM ~35-37 % on one core.
 - 0.2 (12 Dec): his SWARM 38-40 % with an LFO on DETUNE and WIDTH (+1 % at the LFO's peak); WOBBLE 32 %. WOBBLE's
   share, estimated: its 6 voices ~8 %, and ~22 % for a stereo LP24 chain: WIDTH above 0 runs SOFT, the ladder and
   the half-band for both channels (ORIGIN is mono at 13 % with 2 voices; SWARM's chain, LP12, ~16 % in stereo).
@@ -182,7 +199,8 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
 
 ## The voice as built (dsp.c)
 - 88.2 kHz inside, steps of 16 samples (5.5 kHz control rate): pitch, glide, increments, tables and filter
-  coefficients per step; 55-tap half-band FIR (Kaiser 7) down to 44.1 kHz; amp, CLEAN sub, scope at 44.1 kHz.
+  coefficients per step; 55-tap half-band FIR (Kaiser 7) down to 44.1 kHz, a block at a time (hb[ch]: 54 samples of
+  history, then the block); amp, CLEAN sub, scope at 44.1 kHz.
 - Waves SAW, SQUARE, TRIANGLE, SINE, PULSE (25 %): band-limited tables built at boot from their Fourier series
   (~13 ms on the host), 9 levels an octave apart (level L for fundamentals up to 40·2^L Hz), points
   {2048,2048,2048,1024,1024,512,512,256,128}, harmonics {819,409,204,102,51,25,12,6,1}, int16, each level normalised
@@ -225,20 +243,41 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   Against 0.1 on the host: the same sound (-57…-87 dB difference across the test scenes; extremes, RES 100 and the
   alias sweep unchanged), 33-40 % less time even there. On the device: the oscillator loop 17.5 instructions a
   sample mono, 20.5 stereo (unrolled two samples a turn), SOFT 29 a sample (86 with fm_tanhf).
+- How it is kept cheap (0.2.5, the same floats as 0.2.4: tests/same_as.sh, the scenes byte for byte): the control
+  pass keeps each costly part's inputs and results (cc: the pitch's exp2 and f0/FS; KEY tracking's divide; the
+  cutoff's exp2 and tan, then the coefficients for the RES they hold; the sub's increment and level; the beat's
+  step; oc[o]: each oscillator's step, copied from the last when hz, A-B, DETUNE, WIDTH, its layout key and wave are
+  the same) and works them out again only when an input differs; mov_step reads a shape's level only where a route
+  takes it, or at the block's last step (the screen's); TUNE's divide and BEND's conversion once a block (K). The
+  half-band runs over the block and moves its history once. out_pass keeps the voice's state in locals (the
+  compiler reread globals after every store to l and r), skips a settled sustain or velocity glide (the step that no
+  longer moves it), eases LEVEL and PAN only while they move, takes the peak as bits (umax). The block's settings
+  (block_settings: the knobs' laws, the shapes, the routes, src_need) are worked out again only when P (aligned 4,
+  compared a word at a time) or the tempo differ, or the UI is mid-shape (dsp_shape_busy). app.c's limiter is inline
+  (it was a call per sample), compares |x| with 0.7 as bits, and leaves a settled MASTER gain alone.
+- Ruled out for now: a fixed-point half-band (base/bsp/docs/CPU.md: 32x32->64 multiplies beside loads corrupt
+  registers on this chip; 32-bit products are too coarse for its coefficients). Next candidates: a polyphase IIR
+  half-band (~26 float operations an output against 44; not the same bits), the ladder's coefficients folded (S and
+  y4 into one sum: 3 operations a sample fewer, not the same bits), oscillator voices in pairs (half the bus
+  read-modify-writes), and for mono, the second core decimating each step while the first filters the next.
 
 ## Not done yet (next steps, in order)
-1. Still to hear from Andy: whether the SHAPE editor feels right by hand (K1's points and +, the tools), and
+1. Andy publishes 0.2.5-beta (link above) and sends the CPU page with ORIGIN and SWARM held, at CORES 2 and 1.
+   Compare row by row with 0.2.4's (Readings); if a row didn't fall as expected, look at it before the warps.
+2. Still to hear from Andy: whether the SHAPE editor feels right by hand (K1's points and +, the tools), and
    whether the black-key destination set suits him.
-2. Phase 3 (FILTH): the room is built (above); Andy's 0.2.1 readings show how much it made. Then the eight warps
+3. Phase 3 (FILTH): the room is built (above); Andy's 0.2.1 readings show how much it made. Then the eight warps
    (WARP, AMOUNT on OSC A/B; the WARP, WARP A/B destinations: in osc_pass, per voice; FM and RM pair A voice k with
    B voice k, on one core), the eight shaping algorithms at 2x (SHAPE, SHAPER MIX: in chain_pass), NOTCH, COMB and
    FORMANT (MORPH), then DIRT, PHASER, CHORUS, SQUASH, EQ and REVERB (the FX could be a job a block behind the voice,
    2.9 ms, if the first core is the busier), and the patches that need them (RAVE, GROWL, TALKER, METAL TUBE, SYNC
    TEAR, BITE, NEURO, FILTH; WAREHOUSE's PHASER) with new PT_ numbers and their places in ORDER.
-3. Phase 4 (SAMPLES AND PRINT), phase 5 (RELEASE), as the design doc's build plan says.
-4. Polish: changing the filter type while a note sounds jumps (the states reset): a few ms' crossfade. The
+4. Phase 4 (SAMPLES AND PRINT), phase 5 (RELEASE), as the design doc's build plan says.
+5. Polish: changing the filter type while a note sounds jumps (the states reset): a few ms' crossfade. The
    emulator's screen-reader voice needs fm1-reader next to fm1-base (build.py copies it when found).
-5. `id_prefix` "FM-1_74" is not yet checked against The Firmware Hub's list.
+6. `id_prefix` "FM-1_74" is not yet checked against The Firmware Hub's list.
+7. base/ is at 0a31f39; upstream has moved on (Bluetooth audio, cards, "flash windows wait for the second core's
+   job": that one matters only to an app that leaves a job running past its render, which UNDERTOW doesn't).
 
 ## Andy's preferences that apply
 Check work before handing over (one iteration); keep this file and the design doc's Handoff current after each chunk

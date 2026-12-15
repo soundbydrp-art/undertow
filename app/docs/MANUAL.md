@@ -180,14 +180,6 @@ switch it off.
 **CORES** on K1 chooses: 1 stops the second core at once, and 2 starts it again at the next switch-on (it can only
 start then). SAVE keeps the choice. Either way the sound is the same; only the CPU changes.
 
-### CPU (GLO, third press)
-
-How the first core spends each block of 2.9 ms, part by part, as a share of that time: the events and MIDI, the
-block's setup, the control (the movement, the oscillators' settings), the oscillators, the wait for the second
-core's voices, the shaper and filter, the wait for the second core's right channel, the output, the block's end and
-the limiter. ALL is their sum, beside the CPU figure from SETUP. CORES is on K1 here too, so you can compare one core
-with two on the spot.
-
 | ALGORITHM | K1 | K2 | K3 | K4 |
 | --- | --- | --- | --- | --- |
 | MIDI IN: ANY, or CH 1–16 | CORES | BPM | PRESSURE | TUNE |
@@ -195,6 +187,15 @@ with two on the spot.
 **BPM** sets the tempo for the bassline (PLAY) and for anything set to SYNC. **PRESSURE** sets how hard you have to
 lean on a key for full PRESS: up to +5 for less effort, down to −5 for more. **TUNE** moves the whole instrument by
 up to 50 cents.
+
+### CPU (GLO, third press)
+
+How the first core spends each block of 2.9 ms, part by part, as a share of that time: the events and MIDI, the
+block's setup, the control (the movement, the oscillators' settings), the oscillators, the wait for the second
+core's voices, the shaper and filter, the wait for the second core's part of them (the right channel, or with WIDTH
+at 0 half of the filter that brings the sound down to 44.1 kHz), the output, the block's end and the limiter. ALL is their sum, beside the CPU
+figure from SETUP. CORES is on K1 here too, so you can compare one core with two on the spot. With one core, the
+two waiting rows read **2ND HALF, HERE**: the second core's share, done by the first.
 
 ## Movement
 
