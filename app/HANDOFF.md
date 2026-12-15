@@ -1,9 +1,9 @@
 # UNDERTOW — handoff
 
-Paste this into a new session to resume. Last updated 2026-12-15 (phase 3 has begun with room: the render runs in
-passes and the second core takes about half the voices and the right channel. Andy's CPU page photos (0.2.4) showed
-where ORIGIN's 19.6 % went; 0.2.5-beta trimmed control, output, setup and the limiter, the same sound to the bit:
-ORIGIN 16 % on one core, 15-16 % on two, SWARM 23 % on two. Next: the warps, once Andy says go).
+Paste this into a new session to resume. Last updated 2026-12-15 (phase 3 is under way: the render runs in passes
+on two cores; 0.2.5-beta trimmed it (ORIGIN 16 % on one core, SWARM 23 % on two); the eight warps are built (WARP and
+AMOUNT on OSC A and B, WARP, WARP A and B in the matrix) and 0.2.6-beta is ready for Andy to publish and try.
+Next: the shapers).
 
 ## What it is
 Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
@@ -57,6 +57,12 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.5-beta&target=main&title=UNDERTOW+0.2.5-beta&prerelease=1
   Device build of d826ac6 (devcheck run 49511333367): image 175,744 B, .ram_text 20,520 B of 32,768 (app RAM code
   16,836 B in 7 functions, none calling out), RAM 60,992 B; no 64-bit multiply beside a load; no soft-float helpers.
+- 0.2.6-beta: ready, not published (main, from 6c78105 and the docs after). The eight warps (below, "The warps").
+  Link: https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.6-beta&target=main&title=UNDERTOW+0.2.6-beta&prerelease=1
+  Device build of 6c78105 (devcheck run 49520006283): image 181,340 B, .ram_text 22,628 B of 32,768 (app RAM code
+  18,944 B; bebc95a's ctl_pass held osc_step twice, 3,608 instructions, now one call in a loop, 3,014), RAM 63,264
+  B; no 64-bit multiply beside a load; no calls out of RAM. A demo of the warps (ORIGIN at CUTOFF 70, each warp's AMOUNT swept up and
+  down) went to Andy as an MP3 (made with the simulator: /home/claude/work/warpdemo/demo.txt).
 - Pull before pushing after a release: site.yml pushes its own commit to main (a push from here is refused as not a
   fast-forward until rebased).
 
@@ -66,7 +72,7 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   render). `app/app.c` — pages, controls, patches, session, bassline, MIDI, drawing; it includes `app/move_ui.c`
   (the SHAPE, TIMING and MOD pages). `app/app.h`, `app/fm1.toml`, `app/words.tsv`.
 - Tests: `app/tests/same.c` with `tests/same_as.sh [REV]` (the voice against another revision's, float for float, on
-  one core and two: for render work that must not change the sound), `app/tests/basic.txt` (156 checks in the
+  one core and two: for render work that must not change the sound), `app/tests/basic.txt` (167 checks in the
   simulator), `migrate.txt` with `ut01-store.img` (a 1 MiB flash
   saved by 0.1.2's simulator: 20 checks), `clicks.c` (note-change clicks), `movement.c` (20 checks on the engine),
   `cores.c` (the render on two cores against one, to the bit, 3 ways the second core can behave), `screens.txt` (the
@@ -77,7 +83,7 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
 - `base/` — fm1-base submodule @0a31f39 (bsp @7a9d4da).
 
 ## Build, test, release
-- Host: `./build.sh --host`, then `sh tests/run_tests.sh`: 144 + 20 migration checks, clicks under +3 dB, movement
+- Host: `./build.sh --host`, then `sh tests/run_tests.sh`: 167 + 20 migration checks, clicks under +3 dB, movement
   20 of 20, two cores the same as one.
 - Web: `PATH=/home/claude/shim:$PATH ./build.sh --web` (the shim named `emcc` turns `-sSTACK_SIZE=` into
   `-sTOTAL_STACK=` for Ubuntu's emcc 3.1.6; recreate it if the workspace is new). `make_docs.sh VERSION` rebuilds
@@ -266,18 +272,45 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   y4 into one sum: 3 operations a sample fewer, not the same bits), oscillator voices in pairs (half the bus
   read-modify-writes), and for mono, the second core decimating each step while the first filters the next.
 
+## The warps (0.2.6)
+- The patch: warp[2] (WP_SYNC, BEND, PWM, MIRROR, QUANT, PD, FM, RM) and wamt[2] (0..100) in what were rsv[4]: 0.1's
+  and 0.2's patches read SYNC at 0, no warp; patch_valid checks them. OSC A/B: K1 WARP (FM_ENUM), K2 AMOUNT (FM_PCT).
+  D_WARP, D_WARP_A, D_WARP_B left D_DEAD_MASK: AMOUNT (0..1) = knob + WARP + WARP A or B, clamped (ctl_pass, K.wa).
+- Per step (osc_step, cached in oc[o] with the amount, the warp, mr): ostep_t.wm (0 none, else 1 + WP_*), wp[4] (the
+  warp's integers), wnew (SYNC begun this step: the slave starts where the voice is), and the table level for the
+  fastest the warp plays the cycle ("speed"): SYNC the slave's ratio, PWM 1/w, PD 0.5/w, MIRROR p/(1-p) capped at 4,
+  BEND at 2, FM 1 + 2 pi d mr capped at 8 (mr: the other's pitch over this one's), RM 2.
+- Per sample (osc_pass: warp_run into xs[16], then into the buses; wm 0 keeps the old fused loops, the same sound):
+  integer phase maps with mulq16 (x s / 65536 for products known under 2^32: no 64-bit multiply). SYNC: slave phase
+  sph[v] += (inc >> 8) * ratio_q8, restarted at the voice's wrap ((ph >> 8) * ratio_q8). BEND: u + b u (1-u), twice.
+  PWM: the cycle in [0, w), then phase 0 held. PD: half the cycle in [0, w), turned by +0.25 AMOUNT so the saw's jump
+  (half way through its cycle: the tables' saw jumps at 0.5) sits in the fast half. MIRROR: forward to p, back by the
+  cycle's end, turned by 0.25 AMOUNT (neither turn on the jump). QUANT: 4096..2 steps. FM: phase += other's wave x
+  (up to a cycle at its peak); RM: x + a (x y - x). FM and RM read the other oscillator's table at its pitch from a
+  copy kept per voice (mph[v], voice v mod its count): either core, any counts. sph and mph start from the phases
+  (no new random numbers), join with new voices, and are kept and put back for a dropped job.
+- A warp can leave DC: while one is on (K.warped), a 5 Hz one-pole high-pass (dcb[ch]) in chain_filt, from rest when
+  it starts, its state kept for a dropped job and copied going stereo.
+- Measured (/home/claude/work/warps: render.c, alias.py) on a held saw at A1, A3, A5, AMOUNT 25..100: off-harmonic
+  energy under -55 dB but QUANT (-27..-42: its steps alias, as a crusher's) and PWM 100 at A5 (-40); FM was -9..-36
+  at a 2-cycle depth until the depth went to one cycle and the table followed it.
+- The OSC page draws dsp_warp_view (the render's own warp_run over 512 points at the 160 Hz table, AMOUNT with
+  dv.mod's move; FM and RM's other at B PITCH's ratio), animated while the matrix moves WARP.
+- Device: the warp loops are 16-36 instructions a sample, plus 11 (mono) or 16 (stereo) into the buses; the plain
+  loops 17 and 20.5. A warped voice costs about twice a plain one.
+
 ## Not done yet (next steps, in order)
-1. 0.2.5's totals are in (Readings). Asked Andy whether to start the warps; a CPU page photo of ORIGIN on 0.2.5
-   would show where its last ~2 % over the estimate goes (optional). Kept in reserve for when phase 3's effects need
-   room: a cheaper half-band (a polyphase IIR, ~1 % a channel, not the same bits).
+1. Andy publishes 0.2.6-beta and tries the warps (and the CPU page with a warp on SWARM). Kept in reserve for when
+   phase 3's effects need room: a cheaper half-band (a polyphase IIR, ~1 % a channel, not the same bits).
 2. Still to hear from Andy: whether the SHAPE editor feels right by hand (K1's points and +, the tools), and
    whether the black-key destination set suits him.
-3. Phase 3 (FILTH): the room is built (above); Andy's 0.2.1 readings show how much it made. Then the eight warps
-   (WARP, AMOUNT on OSC A/B; the WARP, WARP A/B destinations: in osc_pass, per voice; FM and RM pair A voice k with
-   B voice k, on one core), the eight shaping algorithms at 2x (SHAPE, SHAPER MIX: in chain_pass), NOTCH, COMB and
+3. Phase 3 (FILTH): the room and the warps are built (above). Next the eight shaping algorithms at 2x (SHAPE,
+   SHAPER MIX: in chain_pass, where SOFT is; the PERFORM page's ALGORITHM says SHAPER SOFT, MORE TO COME), NOTCH, COMB and
    FORMANT (MORPH), then DIRT, PHASER, CHORUS, SQUASH, EQ and REVERB (the FX could be a job a block behind the voice,
    2.9 ms, if the first core is the busier), and the patches that need them (RAVE, GROWL, TALKER, METAL TUBE, SYNC
-   TEAR, BITE, NEURO, FILTH; WAREHOUSE's PHASER) with new PT_ numbers and their places in ORDER.
+   TEAR, BITE, NEURO, FILTH; WAREHOUSE's PHASER) with new PT_ numbers and their places in ORDER (each needs a store
+   object: app.h's OBJ_PATCH0 + NPATCH == OBJ_NOBJ). RAM code: 22.6 KB of 32 in 6c78105: watch it (the shapers and
+   filters go in chain_pass, in RAM).
 4. Phase 4 (SAMPLES AND PRINT), phase 5 (RELEASE), as the design doc's build plan says.
 5. Polish: changing the filter type while a note sounds jumps (the states reset): a few ms' crossfade. The
    emulator's screen-reader voice needs fm1-reader next to fm1-base (build.py copies it when found).
