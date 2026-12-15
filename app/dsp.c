@@ -770,6 +770,7 @@ typedef struct {
     float lc, key, kt, skt;                                  /* CUTOFF (log2 Hz), KEY, RES as k and 1/Q */
     float bendf, tune_st;                                    /* BEND (semitones), TUNE (cents to semitones) */
     float wa[2];                                             /* each oscillator's WARP AMOUNT, 0..1 */
+    uint32_t warped;                                         /* a warp is on, or the matrix moves one (DC out) */
     float pk;                                                /* (out: the block's peak) */
     float gdx[G_N], gfade[G_N];                              /* each shape's step (SHP_T1 units); FADE's step */
     uint32_t dm;                                             /* the destinations the matrix moves */
@@ -877,6 +878,11 @@ static float sbuf[NST_MAX * 16u], nbuf[NST_MAX * 16u];   /* the THRU sub; the no
 static float hb[2][HB_H + NST_MAX * 16u];   /* each channel's half-band history, then the block after the filter */
 static float dout[2][NST_MAX * 8u];      /* each channel after the chain, 44.1 kHz */
 static uint32_t one_bus;                 /* the second core's half of the voices is empty: its buses go unused */
+/* a warp can leave DC in the oscillators (BEND's pushed saw, RM's product): while one is on, a one-pole high-pass at
+ * 5 Hz takes it out of each channel, from rest when it starts (no step), and off with the warps (none to take out) */
+#define DC_R 0.99964387f                 /* (1 - 2 pi 5 / 88200) */
+typedef struct { float x1, y1; uint32_t on; } dcb_t;
+static dcb_t dcb[2];
 
 static struct {                          /* each oscillator's last step: its inputs, and where its results went */
     float hz, go, dk, wk, wa, mr;
@@ -1012,8 +1018,20 @@ PLAT_RAM_CODE __attribute__((flatten)) static void ctl_pass(uint32_t n)
             gl1 *= fm_cosf(a) * 1.41421356f;
             gr1 *= fm_sinf(a) * 1.41421356f;
         }
-        osc_step_c(0, fa, ga, dk[0], wk, wa[0], P.warp[0] == WP_FM && wa[0] > 0.0f ? fb / fa : 1.0f, &ost[sbk][0]);
-        osc_step_c(1, fb, gb, dk[1], wk, wa[1], P.warp[1] == WP_FM && wa[1] > 0.0f ? fa / fb : 1.0f, &ost[sbk][1]);
+        {                                /* (one call in a loop: one copy of the step in the RAM code, not two) */
+            float fo[2], go[2], mr[2];
+            uint32_t o;
+            fo[0] = fa;
+            fo[1] = fb;
+            go[0] = ga;
+            go[1] = gb;
+            mr[0] = P.warp[0] == WP_FM && wa[0] > 0.0f ? fb / fa : 1.0f;
+            mr[1] = P.warp[1] == WP_FM && wa[1] > 0.0f ? fa / fb : 1.0f;
+#if defined(__clang__)
+#pragma clang loop unroll(disable)
+#endif
+            for (o = 0; o < 2u; o++) osc_step_c(o, fo[o], go[o], dk[o], wk, wa[o], mr[o], &ost[sbk][o]);
+        }
         filter_step(note, K.ftype, K.lc, K.key, kt, skt, lmod, e->c);
         if (!cc.sok || fs != cc.sfs || K.sub_div != cc.sdiv || K.sub_tri != cc.stri) {
             cc.sfs = fs;
@@ -1246,7 +1264,10 @@ static inline __attribute__((always_inline)) void chain_filt(uint32_t ch)
     const int32_t *b0 = ibus[0][ch], *b1 = ibus[1][ch];
     lad_t *ld = &lad[ch];
     svf_t *sv = &svf[ch];
+    dcb_t *dc = &dcb[ch];
     float *h = hb[ch] + HB_H;
+    if (K.warped && !dc->on) dc->x1 = dc->y1 = 0.0f;
+    dc->on = K.warped;
     for (sb = 0; sb < ns; sb++) {
         const cstep_t *e = &cst[sb];
         const float *c = e->c;
@@ -1255,6 +1276,17 @@ static inline __attribute__((always_inline)) void chain_filt(uint32_t ch)
             for (j = 0; j < 16u; j++) x[j] = (float)b0[sb * 16u + j] * KQ;
         else
             for (j = 0; j < 16u; j++) x[j] = (float)(b0[sb * 16u + j] + b1[sb * 16u + j]) * KQ;
+        if (dc->on) {
+            float x1 = dc->x1, y1 = dc->y1;
+            for (j = 0; j < 16u; j++) {
+                float yy = x[j] - x1 + DC_R * y1;
+                x1 = x[j];
+                y1 = yy;
+                x[j] = yy;
+            }
+            dc->x1 = x1;
+            dc->y1 = y1;
+        }
         if (e->thru)
             for (j = 0; j < 16u; j++) x[j] += sbuf[sb * 16u + j];
         if (e->noise)
@@ -1414,6 +1446,7 @@ static void passes(float *l, float *r, uint32_t n)
     uint32_t keep[2][3][DSP_NUNI], o, v, j, t0, waited = 0;
     lad_t lk;
     svf_t sk;
+    dcb_t dk;
     float hk[HB_H];
 #endif
     one_bus = !(UPPER(0) < osc[0].n || UPPER(1) < osc[1].n);   /* (one voice each: all on the first core) */
@@ -1471,6 +1504,7 @@ static void passes(float *l, float *r, uint32_t n)
         if (cores2 && plat_cpu2_on()) {
             lk = lad[1];
             sk = svf[1];
+            dk = dcb[1];
             for (j = 0; j < HB_H; j++) hk[j] = hb[1][j];
             on2 = plat_cpu2_run(chain_pass, 1u);
         }
@@ -1483,6 +1517,7 @@ static void passes(float *l, float *r, uint32_t n)
             if (plat_cpu2_wait() != 0) { /* dropped: the right's filter and half-band as they were */
                 lad[1] = lk;
                 svf[1] = sk;
+                dcb[1] = dk;
                 for (j = 0; j < HB_H; j++) hb[1][j] = hk[j];
                 on2 = 0;
             }
@@ -1628,6 +1663,7 @@ void dsp_render(float *l, float *r, uint32_t n)
         }
     }
     K.tune_st = tune_ct / 100.0f;
+    K.warped = P.wamt[0] || P.wamt[1] || (dmask & (DM(D_WARP) | DM(D_WARP_A) | DM(D_WARP_B)));
     mono = mono_p;
     if (K.ftype != last_ftype) {         /* a new filter starts from rest: no old state thumps */
         for (o = 0; o < 2u; o++) {
@@ -1641,6 +1677,7 @@ void dsp_render(float *l, float *r, uint32_t n)
         svf[1].ic1 = svf[0].ic1;
         svf[1].ic2 = svf[0].ic2;
         for (j = 0; j < HB_H; j++) hb[1][j] = hb[0][j];
+        dcb[1] = dcb[0];
     }
     was_mono = mono;
     K.xfade = 0;
@@ -1658,6 +1695,8 @@ void dsp_render(float *l, float *r, uint32_t n)
         for (v = 0; v < 4u; v++) lad[o].s[v] = fm_flush(lad[o].s[v]);
         svf[o].ic1 = fm_flush(svf[o].ic1);
         svf[o].ic2 = fm_flush(svf[o].ic2);
+        dcb[o].x1 = fm_flush(dcb[o].x1);
+        dcb[o].y1 = fm_flush(dcb[o].y1);
         for (v = 0; v < osc[o].n; v++) dv.uph[o][v] = (float)(int32_t)(osc[o].ph[v] >> 1) * (1.0f / 2147483648.0f);
     }
     dv.env = env;
