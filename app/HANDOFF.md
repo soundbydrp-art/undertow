@@ -1,9 +1,9 @@
 # UNDERTOW — handoff
 
 Paste this into a new session to resume. Last updated 2026-12-15 (phase 3 is under way: the render runs in passes
-on two cores; 0.2.5-beta trimmed it (ORIGIN 16 % on one core, SWARM 23 % on two); the eight warps are built (WARP and
-AMOUNT on OSC A and B, WARP, WARP A and B in the matrix) and 0.2.6-beta is published (its first build failed on a
-flaky download; rerun). Next: the shapers).
+on two cores; 0.2.5-beta trimmed it (ORIGIN 16 % on one core, SWARM 23 % on two); the eight warps are out (0.2.6-beta,
+Andy: "warp all sorted"); the eight shapers are built (SHAPER page: ALGORITHM, DRIVE, SHAPE, MIX, PLACE; SHAPE and
+SHAPER MIX live in the matrix) and 0.2.7-beta is ready for Andy to publish. Next: NOTCH, COMB and FORMANT).
 
 ## What it is
 Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
@@ -69,6 +69,11 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   18,944 B; bebc95a's ctl_pass held osc_step twice, 3,608 instructions, now one call in a loop, 3,014), RAM 63,264
   B; no 64-bit multiply beside a load; no calls out of RAM. A demo of the warps (ORIGIN at CUTOFF 70, each warp's AMOUNT swept up and
   down) went to Andy as an MP3 (made with the simulator: /home/claude/work/warpdemo/demo.txt).
+- 0.2.7-beta: ready, not published (main, from 5e95284 and the handoff after). The eight shapers (below, "The
+  shapers"). Link:
+  https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.7-beta&target=main&title=UNDERTOW+0.2.7-beta&prerelease=1
+  A demo (ORIGIN at CUTOFF 70 on the SHAPER page, SHAPE 40, each ALGORITHM's DRIVE swept 0-69-0) went to Andy as an MP3
+  (/home/claude/work/shapedemo/demo.txt).
 - Pull before pushing after a release: site.yml pushes its own commit to main (a push from here is refused as not a
   fast-forward until rebased).
 
@@ -78,9 +83,11 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   render). `app/app.c` — pages, controls, patches, session, bassline, MIDI, drawing; it includes `app/move_ui.c`
   (the SHAPE, TIMING and MOD pages). `app/app.h`, `app/fm1.toml`, `app/words.tsv`.
 - Tests: `app/tests/same.c` with `tests/same_as.sh [REV]` (the voice against another revision's, float for float, on
-  one core and two: for render work that must not change the sound), `app/tests/basic.txt` (167 checks in the
+  one core and two: for render work that must not change the sound), `app/tests/basic.txt` (185 checks in the
   simulator), `migrate.txt` with `ut01-store.img` (a 1 MiB flash
-  saved by 0.1.2's simulator: 20 checks), `clicks.c` (note-change clicks), `movement.c` (20 checks on the engine),
+  saved by 0.1.2's simulator: 20 checks), `migrate2.txt` with `ut02-store.img` (0.2.6-beta's simulator: ORIGIN at
+  BEAT 43 and DRIVE 12, WOBBLE at CUTOFF 45, WOBBLE the slot: 28 checks), `clicks.c` (note-change clicks),
+  `movement.c` (23 checks on the engine),
   `cores.c` (the render on two cores against one, to the bit, 3 ways the second core can behave), `screens.txt` (the
   manual's shots into app/docs/img), `tour.txt` (the audio tour). `tests/run_tests.sh` runs them.
 - `app/docs/MANUAL.md`, `app/site/landing.md` (release site, base/tools/make_site.py), `app/site/preview.md`.
@@ -89,8 +96,8 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
 - `base/` — fm1-base submodule @0a31f39 (bsp @7a9d4da).
 
 ## Build, test, release
-- Host: `./build.sh --host`, then `sh tests/run_tests.sh`: 167 + 20 migration checks, clicks under +3 dB, movement
-  20 of 20, two cores the same as one.
+- Host: `./build.sh --host`, then `sh tests/run_tests.sh`: 185 + 20 + 28 migration checks, clicks under +3 dB,
+  movement 23 of 23, two cores the same as one.
 - Web: `PATH=/home/claude/shim:$PATH ./build.sh --web` (the shim named `emcc` turns `-sSTACK_SIZE=` into
   `-sTOTAL_STACK=` for Ubuntu's emcc 3.1.6; recreate it if the workspace is new). `make_docs.sh VERSION` rebuilds
   docs/ (emu, manual, words, fonts, screenshots).
@@ -305,18 +312,61 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
 - Device: the warp loops are 16-36 instructions a sample, plus 11 (mono) or 16 (stereo) into the buses; the plain
   loops 17 and 20.5. A warped voice costs about twice a plain one.
 
+## The shapers (0.2.7)
+- The patch: shaper (SH_SOFT .. SH_CRUSH, 8; 0.1's byte), drive, and new at its end (PATCH_V2 = 822: 0.2's patches
+  stop there; a _Static_assert in app.c holds offsetof(shape) to it): shape, shdry (100 - SHAPER MIX, so 0.2's zeros
+  read MIX 100), place (PL_PRE, PL_POST), rsv3[1]: 826 B. session_load takes a stored patch of 826 or 822 bytes
+  (the rest zeroed first). patch_valid checks them. All zeros sound as 0.2.6 to the bit (tests/same_as.sh).
+- UI: PG_SHAPER after PG_MIX (EDIT's fifth; every later page's number +1, basic.txt's too): ALGORITHM, K1 DRIVE
+  (FM_DRIVE: CRUSH shows bits), K2 SHAPE (FM_SHAPE: CHEBY H2..H7, CRUSH its rate or OFF, else %), K3 MIX (ctl_t.inv:
+  the byte stored as lo + hi - value), K4 PLACE (PRE, POST). PERFORM's ALGORITHM picks the shaper too. draw_shaper:
+  dsp_shaper_view (the curve from P and dv.mod's moves, -1..1 each way), lit over +-dsp_shaper_in() (the last block's
+  peak into it: rides the beat, 0.13..0.5 on ORIGIN), dots where it reaches, PLACE in words, CRUSH's rate. words.tsv:
+  TRIFOLD, CHEBY, RECT, ASYM, BIT, PRE, POST, SHAPER MIX, H2..H7. D_SHAPE and D_SHAPER_MIX left D_DEAD_MASK.
+- The render: chain_filt is its own RAM function now (PLAT_RAM_CODE, noinline, flatten: one copy for chain_pass and
+  filt_pass) and runs the shaper (shape_run, 16 samples) before or after the filter (a two-pass loop, unroll
+  disabled: one call each). ctl_pass works each step's numbers out (shp_make) only when DRIVE's gain, its place, SHAPE
+  or MIX differ from the step before (shq[], cst.shi); the ALGORITHM is the block's. Laws (g = 1 + 19 d^2, SOFT's
+  since 0.1; R = 0.5, near the oscillators' peaks; s = SHAPE 0..1):
+  SOFT (tanh(g x + s) - tanh s) k, k keeping +-R's swing at +-R (s 0: 0.1's expression, to the bit); HARD
+  (clamp(g x / R + s) - s) R n; FOLD R (sin(pi/2 (g x / R + s)) - sin(pi/2 s)) (sin_q: degree 5, 7e-5, on a
+  triangle from an integer phase: a quarter cycle 2^25, << 5); TRIFOLD the same with the triangle; CHEBY R (T(u) -
+  T(0)), u = clamp(1.4 (1 + 3 d^2) x), T blended between T2..T7 by 5 s (its own gentler DRIVE: at 1 + 19 d^2 most of
+  the sound sat in the flat ends by DRIVE 50); RECT tanh(g (x + s (|x| - x))) k (1 + s); ASYM tanh(g (x + s x^2 / R))
+  k; CRUSH q round(x / q), q = 2^(10 d - 11) (12 bits to 2), held at 88.2 kHz 2^(-7.5 s) (SHAPE 0 not held; a new
+  sample at once when picked). x = 0 gives 0 for all. Then MIX (dry + (shaped - dry) w) and, where the curve leaves DC
+  (K.shdc: not SOFT, HARD, FOLD or TRIFOLD at SHAPE 0, unmoved), two one-pole high-passes at 10 Hz (DC_S): a 5 Hz
+  one let an LFO on DRIVE through RECT leave a slow thump (the offset moved 0.2 over a sweep; now under 0.03).
+- ADAA (first order: the curve's average between the last v and this one, (F(v) - F(v0)) / (v - v0), the curve at
+  the middle when |v - v0| < 1e-3) on HARD, FOLD, TRIFOLD and CHEBY; F periodic for the folds (no precision lost far
+  out), CHEBY's polynomial integral plus a line beyond +-1. State per channel (shs[ch]: v1, f1, aalg, the DC filter,
+  CRUSH's held sample and phase, the peak): kept and put back for a dropped job, copied going stereo, flushed.
+- Measured (/home/claude/work/shapers: render.c, alias.py; a held saw alone, PLACE POST, nothing after but the
+  half-band; off-harmonic energy against the harmonics, A1/A3/A5, DRIVE 25..100): SOFT (as shipped) -34..-79 dB;
+  HARD -48..-70 (-30..-58 without ADAA); FOLD -34..-66 (-18..-65); TRIFOLD -33..-62 (-18..-50); CHEBY -30..-60
+  (-15..-55); RECT -20..-79 (-20 at SHAPE 100, DRIVE 100, A5: no ADAA, its tanh's integral is a log); ASYM as SOFT;
+  CRUSH by design. Levels within -2..+6 dB of the dry saw (SOFT's own +5.7 at DRIVE 100).
+- Device (devcheck run on 5e95284): image 189,248 B, .ram_text 25,496 B of 32,768 (app RAM code 21,812 B, 8
+  functions, none calling out), RAM 66,020 B; no 64-bit multiply beside a load; no compiler helpers. chain_filt 1,611
+  instructions; ctl_pass 3,511 (shp_make inlined). A sample's loop: SOFT 30 (12 float, a divide: ~2.2 % of a block a
+  channel, as before), RECT 34, ASYM 33, HARD 43, TRIFOLD 56, CHEBY 73, FOLD 91 (39 float with its fallback, 19
+  memory: register spills; ~21 float on its main path, ~4 % a channel), CRUSH 10-16, the DC filter 12. Expected: a
+  patch at SOFT as before; FOLD on ORIGIN (mono) ~+2 % over SOFT, on SWARM ~+2 % each core.
+
 ## Not done yet (next steps, in order)
-1. Andy tries 0.2.6-beta's warps (and the CPU page with a warp on SWARM). Kept in reserve for when
-   phase 3's effects need room: a cheaper half-band (a polyphase IIR, ~1 % a channel, not the same bits).
+1. Andy publishes 0.2.7-beta and tries the shapers (the CPU page with FOLD on ORIGIN and on SWARM would show their
+   cost). Kept in reserve for when phase 3's effects need room: a cheaper half-band (a polyphase IIR, ~1 % a channel,
+   not the same bits); FOLD's loop spills (91 instructions; a leaner fold_F); RECT's aliasing at full (ADAA through a
+   cubic clip, whose integral is a polynomial).
 2. Still to hear from Andy: whether the SHAPE editor feels right by hand (K1's points and +, the tools), and
    whether the black-key destination set suits him.
-3. Phase 3 (FILTH): the room and the warps are built (above). Next the eight shaping algorithms at 2x (SHAPE,
-   SHAPER MIX: in chain_pass, where SOFT is; the PERFORM page's ALGORITHM says SHAPER SOFT, MORE TO COME), NOTCH, COMB and
-   FORMANT (MORPH), then DIRT, PHASER, CHORUS, SQUASH, EQ and REVERB (the FX could be a job a block behind the voice,
-   2.9 ms, if the first core is the busier), and the patches that need them (RAVE, GROWL, TALKER, METAL TUBE, SYNC
-   TEAR, BITE, NEURO, FILTH; WAREHOUSE's PHASER) with new PT_ numbers and their places in ORDER (each needs a store
-   object: app.h's OBJ_PATCH0 + NPATCH == OBJ_NOBJ). RAM code: 22.6 KB of 32 in 6c78105: watch it (the shapers and
-   filters go in chain_pass, in RAM).
+3. Phase 3 (FILTH): the room, the warps and the shapers are built (above). Next NOTCH, COMB and FORMANT (MORPH: the
+   FILTER page's K3, D_MORPH), then DIRT, PHASER, CHORUS, SQUASH, EQ and REVERB (the FX could be a job a block behind
+   the voice, 2.9 ms, if the first core is the busier), and the patches that need them (RAVE, GROWL, TALKER, METAL
+   TUBE, SYNC TEAR, BITE, NEURO, FILTH; WAREHOUSE's PHASER) with new PT_ numbers and their places in ORDER (each needs
+   a store object: app.h's OBJ_PATCH0 + NPATCH == OBJ_NOBJ). A patch's new bytes go at its end again (as 0.2.7's:
+   PATCH_V3 = 826 for the next loader, zeros meaning as it sounded). RAM code: 25.5 KB of 32 in 5e95284: the FX
+   will not all fit beside the voice; plan where they run (XIP with the cache, or RAM taken back elsewhere).
 4. Phase 4 (SAMPLES AND PRINT), phase 5 (RELEASE), as the design doc's build plan says.
 5. Polish: changing the filter type while a note sounds jumps (the states reset): a few ms' crossfade. The
    emulator's screen-reader voice needs fm1-reader next to fm1-base (build.py copies it when found).
