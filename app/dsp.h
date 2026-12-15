@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Andy (soundbydrp-art) */
-/* UNDERTOW's voice: two oscillators of up to 8 unison voices beating against each other, a sub and noise, the SOFT
- * shaper, the filter (LP24 ladder, LP12, BP, HP), the AMP envelope; one note at a time, MONO or LEGATO, with glide.
+/* UNDERTOW's voice: two oscillators of up to 8 unison voices beating against each other, a sub and noise, the shaper
+ * (eight algorithms, before or after the filter), the filter (LP24 ladder, LP12, BP, HP), the AMP envelope; one note
+ * at a time, MONO or LEGATO, with glide.
  * The patch P is the UI's to write (a byte at a time); everything else here is the render's: call the note functions
  * from the render (app.c queues the keys to it). dv is what the screen reads back. */
 #pragma once
@@ -20,7 +21,11 @@ enum { SUB_SINE1, SUB_SINE2, SUB_TRI1, SUB_TRI2, SUB_N };   /* a sine or triangl
 enum { PH_FREE, PH_RESET, PH_RANDOM, PH_N };
 enum { VM_MONO, VM_LEGATO, VM_N };
 enum { BM_KEY, BM_FIXED, BM_N };
-enum { SH_SOFT, SH_N };
+/* the shaper's ALGORITHM: the curve DRIVE pushes the sound into; SHAPE changes its form (SOFT, HARD, FOLD, TRIFOLD:
+ * an offset, even harmonics; CHEBY: the harmonic, 2nd to 7th; RECT: how much of the bottom half folds up; ASYM: its
+ * bend; CRUSH: a lower sample rate, while DRIVE takes the bits) */
+enum { SH_SOFT, SH_HARD, SH_FOLD, SH_TRIFOLD, SH_CHEBY, SH_RECT, SH_ASYM, SH_CRUSH, SH_N };
+enum { PL_PRE, PL_POST, PL_N };          /* PLACE: the shaper before the filter, or after it */
 enum { EC_EXP, EC_LIN, EC_N };
 enum { ST_IDLE, ST_A, ST_D, ST_S, ST_R };
 
@@ -38,8 +43,12 @@ typedef struct {
     /* (0.1's patch ends here: PATCH_V1 bytes) the movement (mod.h) */
     shape_t g[G_N];                      /* ENV 1, ENV 2, LFO 1, LFO 2: their shapes and timing */
     int8_t mod[D_N][SRC_N];              /* how far each source moves each destination, -100 .. 100 */
+    /* (0.2's patch ends here: PATCH_V2 bytes) the shaper's other knobs, 0 in 0.2's patches: as they sounded */
+    uint8_t shape, shdry, place;         /* SHAPE; 100 - SHAPER MIX (0: all of it shaped); PLACE (PL_*) */
+    uint8_t rsv3[1];
 } patch_t;
 #define PATCH_V1 38u                     /* 0.1's patch_t: what a saved one of then holds */
+#define PATCH_V2 822u                    /* 0.2's (to 0.2.6) */
 
 typedef struct {
     float note, f0, beat_hz, beat_ph, env, peak, period, cutoff;   /* the voice now: its pitch (MIDI, gliding),
@@ -90,6 +99,11 @@ void dsp_cores(int two);                 /* 1: the second core takes the lower h
 const int16_t *dsp_table(uint32_t wave, float hz, uint32_t *len, float *scale);   /* the table a wave plays at hz:
                                                                                 * len + 1 points; times scale, the wave */
 float dsp_filter_mag(float hz);          /* the filter's gain at hz, at the cutoff the voice has now */
+void dsp_shaper_view(const float *x, float *y, uint32_t n);   /* the shaper's curve now (its knobs and the matrix's
+                                                              * moves): n inputs x to outputs y, no DC taken out */
+float dsp_shaper_in(void);               /* the last block's peak into the shaper (where the sound rides the curve) */
+float dsp_crush_bits(float drive);       /* CRUSH: DRIVE 0..1 as bits, 12 .. 2 */
+float dsp_crush_hz(float shape);         /* CRUSH: SHAPE 0..1 as its sample rate (0: not lowered) */
 void dsp_warp_view(uint32_t o, int16_t *w, uint32_t n);   /* one cycle of oscillator o's wave as its WARP bends it
                                                            * now (AMOUNT and the matrix's move): n points, a power
                                                            * of 2, on the scale of dsp_table's points */

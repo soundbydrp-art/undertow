@@ -28,6 +28,6 @@ jobs:
         sudo apt-get install -y -qq libfribidi0          # (the fonts: Pillow's raqm, as release.yml)
         ./build.sh
         python3 app/tools/devcheck.py app/build/undertow.dis dsp_ osc_step filter_step decimate ladder svf_tick lookup \
-          ctl_pass osc_pass chain_pass filt_pass dec_pass next_pass out_pass passes osc_layout block_settings \
-          patch_seen app_render soft_limit dsp_warp_view --list osc_pass
+          ctl_pass osc_pass chain_filt chain_pass filt_pass dec_pass next_pass out_pass passes osc_layout block_settings \
+          patch_seen app_render soft_limit dsp_warp_view dsp_shaper_view --list chain_filt
       packages: app/build/undertow.fwsc

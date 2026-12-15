@@ -50,6 +50,9 @@ wait 30
 expect page 5
 tap EDIT
 wait 30
+expect page 6
+tap EDIT
+wait 30
 expect page 2
 tap HOME
 wait 30
@@ -59,25 +62,25 @@ wait 30
 expect page 1
 tap ENV
 wait 30
-expect page 6
-tap GLO
-wait 30
-expect page 17
+expect page 7
 tap GLO
 wait 30
 expect page 18
 tap GLO
 wait 30
 expect page 19
+tap GLO
+wait 30
+expect page 20
 turn SELECT 1
 wait 30
 expect page 0
 turn SELECT -1
 wait 30
-expect page 19
+expect page 20
 turn SELECT -1
 wait 30
-expect page 18
+expect page 19
 # a knob on PERFORM: CUTOFF; slowly, one detent a step
 tap HOME
 wait 30
@@ -140,6 +143,58 @@ wait 30
 expect warp_a 0
 expect wamt_a 0
 expect dirty 0
+# the SHAPER page (EDIT's fifth): ALGORITHM picks the curve (PERFORM's ALGORITHM too), DRIVE, SHAPE, MIX and PLACE;
+# FOLD sounds, the sound's peak reaches the shaper; all back as it was, the patch as saved (from OSC A: four on)
+tap EDIT
+tap EDIT
+tap EDIT
+tap EDIT
+wait 30
+expect page 6
+expect shaper 0
+expect shmix 100
+expect place 0
+turn ALGO 2
+wait 30
+expect shaper 2
+turn K1 40 200
+turn K2 30 200
+turn K3 -50 200
+turn K4 1
+wait 30
+expect drive 40
+expect shape 30
+expect shmix 50
+expect place 1
+key 7 down 100
+wait 400
+expect peak >100
+expect shin >100
+key 7 up
+wait 400
+turn ALGO 9
+wait 30
+expect shaper 7
+tap HOME
+wait 30
+expect page 0
+turn ALGO -7
+wait 30
+expect shaper 0
+tap EDIT
+tap EDIT
+tap EDIT
+tap EDIT
+tap EDIT
+wait 30
+turn K1 -40 200
+turn K2 -30 200
+turn K3 50 200
+turn K4 -1
+wait 30
+expect shmix 100
+expect place 0
+expect dirty 0
 # SAVE keeps an edit across a restart
 tap HOME
 wait 30
@@ -187,7 +242,7 @@ expect note -1
 tap GLO
 tap GLO
 wait 30
-expect page 18
+expect page 19
 turn ALGO 2
 wait 30
 expect chan 2
@@ -206,7 +261,7 @@ expect chan 0
 tap GLO
 tap GLO
 wait 30
-expect page 17
+expect page 18
 turn K1 30 200
 wait 30
 expect glide 30
@@ -303,32 +358,32 @@ wait 30
 # the movement's pages: ENV opens AMP, then ENV 1 SHAPE, TIMING, ENV 2's; LFO the LFOs'; SEL MOD and MOD 2
 tap ENV
 wait 30
-expect page 6
+expect page 7
+tap ENV
+wait 30
+expect page 8
+tap ENV
+tap ENV
+tap ENV
+wait 30
+expect page 11
 tap ENV
 wait 30
 expect page 7
-tap ENV
-tap ENV
-tap ENV
-wait 30
-expect page 10
-tap ENV
-wait 30
-expect page 6
 tap LFO
 wait 30
-expect page 11
-tap SEL
-wait 30
-expect page 15
+expect page 12
 tap SEL
 wait 30
 expect page 16
+tap SEL
+wait 30
+expect page 17
 # SHAPE: ENV 1 plays the stock ADSR (5 points); a + turned becomes a point, and the shape becomes YOURS
 tap ENV
 tap ENV
 wait 30
-expect page 7
+expect page 8
 expect stock 1
 expect pts 5
 turn K1 1
@@ -362,7 +417,7 @@ expect pts 5
 # MOD: A#4 picks CUTOFF; a depth pauses at 0 for two clicks, then moves; back down it stops at 0
 tap SEL
 wait 30
-expect page 15
+expect page 16
 key 3 down 100
 wait 30
 expect note -1
@@ -409,7 +464,7 @@ key 3 up
 wait 30
 release SEL
 wait 30
-expect page 15
+expect page 16
 expect mdest 3
 # PRESETS, clean to filthy (the edits above go): each patch's place and name, and what its movement moves (moved: a
 # bit for each destination with a route: PITCH 0, DRIVE 14, CUTOFF 17, LFO 1 RATE 22)
@@ -455,7 +510,7 @@ said 06 TECHSTEP
 tap GLO
 tap GLO
 wait 30
-expect page 18
+expect page 19
 expect cores 2
 turn K1 -1
 wait 30
@@ -480,7 +535,7 @@ tap HOME
 tap GLO
 tap GLO
 wait 30
-expect page 18
+expect page 19
 turn K1 1
 wait 30
 said TWO CORES AT THE NEXT START

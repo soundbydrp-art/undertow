@@ -219,6 +219,29 @@ int main(void)
     t = out_hz(200);
     check(near(t, 1760.0, 2.0) && (dv.moved & 1u << D_WARP), "ENV 1 -> WARP 100 (SYNC): the slave at 16x", t, 1760.0);
     P.mod[D_WARP][SRC_ENV1] = 0;
+    /* SHAPE and SHAPER MIX: CHEBY on the sine, pushed into its flat ends (DRIVE 100) so that each sweep across them
+     * crosses every root: T2 rises twice a cycle, T7 seven times */
+    P.shaper = SH_CHEBY;
+    P.drive = 100;
+    P.shape = 0;
+    P.shdry = 100;                       /* MIX 0: none of it shaped */
+    for (i = 0; i < 20; i++) block();
+    t = out_hz(200);
+    check(near(t, 110.0, 0.5), "CHEBY at MIX 0: the sine as it was", t, 110.0);
+    P.mod[D_SHAPER_MIX][SRC_ENV1] = 100;
+    for (i = 0; i < 20; i++) block();
+    t = out_hz(200);
+    check(near(t, 220.0, 1.0) && (dv.moved & 1u << D_SHAPER_MIX), "ENV 1 -> SHAPER MIX 100: all of it T2", t, 220.0);
+    P.mod[D_SHAPE][SRC_ENV1] = 100;
+    for (i = 0; i < 20; i++) block();
+    t = out_hz(200);
+    check(near(t, 770.0, 8.0) && (dv.moved & 1u << D_SHAPE), "ENV 1 -> SHAPE 100 too: T7", t, 770.0);
+    /* (+-1 %: its crossings come seven together at each of the sine's, so the count's ends sit unevenly) */
+    P.mod[D_SHAPE][SRC_ENV1] = 0;
+    P.mod[D_SHAPER_MIX][SRC_ENV1] = 0;
+    P.shaper = SH_SOFT;
+    P.drive = 0;
+    P.shdry = 0;
     P.cutoff = 50;
     P.mod[D_CUTOFF][SRC_LFO1] = 100;     /* +-10 octaves */
     P.g[G_LFO1].mode = TM_MS;

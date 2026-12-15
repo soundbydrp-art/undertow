@@ -156,6 +156,28 @@ int main(int argc, char **argv)
             blocks(5);
         }
     }
+    /* the shaper: every ALGORITHM, before the filter and after it, its SHAPE and MIX moved by LFO 1 and ENV 2 (CRUSH's
+     * held sample, ADAA's last sample and the DC filter kept or put back like the filter's state), in stereo and mono */
+    P.mod[D_WARP][SRC_LFO1] = 0;
+    P.mod[D_WARP_B][SRC_ENV1] = 0;
+    P.wamt[0] = P.wamt[1] = 0;
+    P.mod[D_SHAPE][SRC_LFO1] = 60;
+    P.mod[D_SHAPER_MIX][SRC_ENV2] = -50;
+    {
+        uint32_t k;
+        for (k = 0; k < 2u * SH_N; k++) {
+            P.shaper = (uint8_t)(k % SH_N);
+            P.place = (uint8_t)(k / SH_N);
+            P.drive = (uint8_t)(15u + 9u * (k % SH_N));
+            P.shape = (uint8_t)(10u * (k % 9u));
+            P.shdry = (uint8_t)(k % 3u == 0u ? 0u : 30u);
+            P.width = (uint8_t)(k % 4u == 3u ? 0u : 50u);
+            dsp_note_on(36 + (int32_t)k, 110);
+            blocks(20);
+            dsp_note_off(36 + (int32_t)k);
+            blocks(4);
+        }
+    }
     printf("%016llx\n", (unsigned long long)h);
     return 0;
 }

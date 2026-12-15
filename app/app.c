@@ -10,8 +10,11 @@
  * Part of the unity build (device/unity.c, host/plat_host.c), after the platform: gfx.c and announce.c are in
  * scope. The voice is dsp.c, compiled apart at -O2; its note functions are called from the render only, so the keys
  * reach it through a queue. */
+#include <stddef.h>
 #include "fastmath.h"
 #include "dsp.h"
+
+_Static_assert(offsetof(patch_t, shape) == PATCH_V2, "0.2's patch is this one's start (dsp.h)");
 
 /* ---------------------------------------------------------------------------------------------- colours --- */
 #define UC_BG RGB(7, 9, 12)
@@ -185,6 +188,7 @@ static int patch_valid(const patch_t *p)
         if (p->mod[o / SRC_N][o % SRC_N] < -100 || p->mod[o / SRC_N][o % SRC_N] > 100) return 0;
     for (o = 0; o < 2u; o++)
         if (p->warp[o] >= WP_N || p->wamt[o] > 100u) return 0;
+    if (p->shape > 100u || p->shdry > 100u || p->place >= PL_N) return 0;
     return p->bpitch >= -24 && p->bpitch <= 24 && p->beat <= 100u && p->beat_mode < BM_N && p->width <= 100u &&
            p->blend <= 100u && p->mix <= 100u && p->sub <= 100u && p->sub_wave < SUB_N && p->sub_clean <= 1u &&
            p->noise <= 100u && p->shaper < SH_N && p->drive <= 100u && p->ftype < F_N && p->cutoff <= 100u &&
@@ -300,9 +304,12 @@ static void session_load(void)
     if (!ok) session_defaults();
     if (ses.cores != 1u) ses.cores = 2u;   /* (0.2's: two) */
     disk = ses;
-    for (i = 0; i < NPATCH; i++) {
-        saved[i] = plat_store_load(OBJ_PATCH0 + i, &bank[i], sizeof bank[i]) == (int)sizeof bank[i] &&
-                   patch_valid(&bank[i]);
+    for (i = 0; i < NPATCH; i++) {     /* (0.2's patches are shorter: the rest 0, the shaper as it sounded) */
+        uint32_t k;
+        int n;
+        for (k = 0; k < sizeof bank[i]; k++) ((uint8_t *)&bank[i])[k] = 0;
+        n = plat_store_load(OBJ_PATCH0 + i, &bank[i], sizeof bank[i]);
+        saved[i] = (n == (int)sizeof bank[i] || n == (int)PATCH_V2) && patch_valid(&bank[i]);
         if (!saved[i]) factory(i, &bank[i]);
     }
 }
@@ -503,14 +510,14 @@ static void guard_reset(void)            /* a patch change: every voice back, th
 }
 
 /* ---------------------------------------------------------------------------------------------- the UI --- */
-enum { PG_PERFORM, PG_FILTER, PG_OSCA, PG_OSCB, PG_TUNE, PG_MIX, PG_AMP, PG_ENV1S, PG_ENV1T, PG_ENV2S, PG_ENV2T,
-       PG_LFO1S, PG_LFO1T, PG_LFO2S, PG_LFO2T, PG_MOD, PG_MOD2, PG_VOICE, PG_SETUP, PG_CPU, NPAGE };
-static const char *const PAGE_NAME[NPAGE] = {"PERFORM", "FILTER", "OSC A", "OSC B", "TUNE", "MIX", "AMP",
+enum { PG_PERFORM, PG_FILTER, PG_OSCA, PG_OSCB, PG_TUNE, PG_MIX, PG_SHAPER, PG_AMP, PG_ENV1S, PG_ENV1T, PG_ENV2S,
+       PG_ENV2T, PG_LFO1S, PG_LFO1T, PG_LFO2S, PG_LFO2T, PG_MOD, PG_MOD2, PG_VOICE, PG_SETUP, PG_CPU, NPAGE };
+static const char *const PAGE_NAME[NPAGE] = {"PERFORM", "FILTER", "OSC A", "OSC B", "TUNE", "MIX", "SHAPER", "AMP",
                                              "ENV 1 SHAPE", "ENV 1 TIMING", "ENV 2 SHAPE", "ENV 2 TIMING",
                                              "LFO 1 SHAPE", "LFO 1 TIMING", "LFO 2 SHAPE", "LFO 2 TIMING",
                                              "MOD", "MOD 2", "VOICE", "SETUP", "CPU"};
-static const uint8_t PAGE_BTN[NPAGE] = {B_HOME, B_HOME, B_EDIT, B_EDIT, B_EDIT, B_EDIT, B_ENV, B_ENV, B_ENV, B_ENV,
-                                        B_ENV, B_LFO, B_LFO, B_LFO, B_LFO, B_SEL, B_SEL, B_GLO, B_GLO, B_GLO};
+static const uint8_t PAGE_BTN[NPAGE] = {B_HOME, B_HOME, B_EDIT, B_EDIT, B_EDIT, B_EDIT, B_EDIT, B_ENV, B_ENV, B_ENV,
+                                        B_ENV, B_ENV, B_LFO, B_LFO, B_LFO, B_LFO, B_SEL, B_SEL, B_GLO, B_GLO, B_GLO};
 
 static struct {
     uint8_t page;
@@ -621,13 +628,13 @@ static void speak(void)
 
 /* ----------------------------------------------------------------------------------------- the controls --- */
 enum { FM_DEAD, FM_NUM, FM_PCT, FM_BEAT, FM_CUTOFF, FM_ATTACK, FM_TIME, FM_GLIDE, FM_SEMI, FM_DETUNE, FM_ENUM,
-       FM_TUNE,
+       FM_TUNE, FM_DRIVE, FM_SHAPE,
        /* the movement's (move_ui.c): SHAPE's knobs, TIMING's values, a MOD depth */
        FM_SPOINT, FM_STIME, FM_SLEVEL, FM_SCURVE, FM_ELEN, FM_LRATE, FM_DIV, FM_RATIO, FM_SUS, FM_FADE, FM_PHASE,
        FM_MOD };
 typedef struct {
     const char *label;
-    uint8_t fmt, sgn;                    /* how it shows; sgn: the value is an int8_t */
+    uint8_t fmt, sgn, inv;               /* how it shows; sgn: the value is an int8_t; inv: stored as lo + hi - it */
     int16_t lo, hi;
     void *p;                             /* the value (0: not in this build) */
     const char *const *names;            /* FM_ENUM */
@@ -646,6 +653,8 @@ static void move_lights(uint32_t *bright, uint32_t *mid, uint32_t *dim);
 static void move_patch_loaded(void);
 
 static const char *const PATH_NAME[2] = {"THRU", "CLEAN"};
+static const char *const SH_NAME[SH_N] = {"SOFT", "HARD", "FOLD", "TRIFOLD", "CHEBY", "RECT", "ASYM", "CRUSH"};
+static const char *const PLACE_NAME[PL_N] = {"PRE", "POST"};
 static const char *const WARP_NAME[WP_N] = {"SYNC", "BEND", "PWM", "MIRROR", "QUANT", "PD", "FM", "RM"};
 static const char *const PHASE_NAME[PH_N] = {"FREE", "RESET", "RANDOM"};
 
@@ -654,6 +663,7 @@ static void ctl_set(ctl_t *c, const char *label, uint8_t fmt, int16_t lo, int16_
     c->label = label;
     c->fmt = fmt;
     c->sgn = 0;
+    c->inv = 0;
     c->lo = lo;
     c->hi = hi;
     c->p = p;
@@ -666,9 +676,17 @@ static void controls(uint32_t page, ctl_t c[4])
     switch (page) {
     case PG_PERFORM:
         ctl_set(&c[0], "BEAT", FM_BEAT, 0, 100, &P.beat);
-        ctl_set(&c[1], "DRIVE", FM_NUM, 0, 100, &P.drive);
+        ctl_set(&c[1], "DRIVE", FM_DRIVE, 0, 100, &P.drive);
         ctl_set(&c[2], "CUTOFF", FM_CUTOFF, 0, 100, &P.cutoff);
         ctl_set(&c[3], "RES", FM_NUM, 0, 100, &P.res);
+        break;
+    case PG_SHAPER:
+        ctl_set(&c[0], "DRIVE", FM_DRIVE, 0, 100, &P.drive);
+        ctl_set(&c[1], "SHAPE", FM_SHAPE, 0, 100, &P.shape);
+        ctl_set(&c[2], "MIX", FM_PCT, 0, 100, &P.shdry);   /* (kept as 100 - MIX: 0.2's patches read all of it) */
+        c[2].inv = 1;
+        ctl_set(&c[3], "PLACE", FM_ENUM, 0, PL_N - 1, &P.place);
+        c[3].names = PLACE_NAME;
         break;
     case PG_FILTER:
         ctl_set(&c[0], "CUTOFF", FM_CUTOFF, 0, 100, &P.cutoff);
@@ -733,12 +751,14 @@ static int32_t ctl_get(const ctl_t *c)
 {
     if (!c->p) return c->lo;
     if (c->fmt >= FM_SPOINT && c->fmt <= FM_SCURVE) return move_ctl_get(c);
+    if (c->inv) return c->lo + c->hi - (int32_t)*(uint8_t *)c->p;
     return c->sgn ? (int32_t)*(int8_t *)c->p : (int32_t)*(uint8_t *)c->p;
 }
 
 static void ctl_put(const ctl_t *c, int32_t v)
 {
     v = clamp(v, c->lo, c->hi);
+    if (c->inv) v = c->lo + c->hi - v;
     if (c->sgn) *(int8_t *)c->p = (int8_t)v;
     else *(uint8_t *)c->p = (uint8_t)v;
 }
@@ -756,6 +776,12 @@ static void hz_text(float hz, char *v, const char **u)
     if (hz < 999.5f) { int_text(iround(hz), v); *u = "HZ"; }
     else if (hz < 9950.0f) { fix_text(hz / 1000.0f, 1, v); *u = "KHZ"; }
     else { int_text(iround(hz / 1000.0f), v); *u = "KHZ"; }
+}
+
+static void tenth_text(float x, char *v)    /* 12, 6.5: a whole number without its .0 */
+{
+    if (fm_fabsf(x - (float)iround(x)) < 0.05f) int_text(iround(x), v);
+    else fix_text(x, 1, v);
 }
 
 static void small_text(float x, char *v)    /* 0.26, 1.5, 12: two figures that matter */
@@ -800,6 +826,22 @@ static void ctl_text(const ctl_t *c, char *v, const char **u)
         int_text(x, v + (x > 0));
         *u = "CT";
         break;
+    case FM_DRIVE:                       /* CRUSH's DRIVE takes the bits */
+        if (P.shaper == SH_CRUSH && x) { tenth_text(dsp_crush_bits((float)x / 100.0f), v); *u = "BIT"; }
+        else int_text(x, v);
+        break;
+    case FM_SHAPE:                       /* what SHAPE is for the ALGORITHM: CHEBY's harmonic, CRUSH's rate */
+        if (P.shaper == SH_CHEBY) {
+            text_cat(v, "H");
+            tenth_text(2.0f + 5.0f * (float)x / 100.0f, v + 1);
+        } else if (P.shaper == SH_CRUSH) {
+            if (!x) text_cat(v, "OFF");
+            else hz_text(dsp_crush_hz((float)x / 100.0f), v, u);
+        } else {
+            int_text(x, v);
+            *u = "%";
+        }
+        break;
     default: break;
     }
 }
@@ -817,7 +859,8 @@ static const char *const CHAN_NAME[17] = {"ANY", "CH 1", "CH 2", "CH 3", "CH 4",
 static void algo_info(uint32_t page, const char **label, const char **val)
 {
     switch (page) {
-    case PG_PERFORM: *label = "SHAPER"; *val = "SOFT"; break;
+    case PG_PERFORM:
+    case PG_SHAPER: *label = "SHAPER"; *val = SH_NAME[P.shaper < SH_N ? P.shaper : 0]; break;
     case PG_FILTER: *label = "FILTER"; *val = FTYPE_NAME[P.ftype]; break;
     case PG_OSCA: *label = "WAVE A"; *val = WAVE_NAME[P.wave[0]]; break;
     case PG_OSCB: *label = "WAVE B"; *val = WAVE_NAME[P.wave[1]]; break;
@@ -837,6 +880,8 @@ static void algo_turn(int32_t e)
     const char *label, *val;
     if (move_algo_turn(e)) return;
     switch (ui.page) {
+    case PG_PERFORM:
+    case PG_SHAPER: P.shaper = (uint8_t)clamp((int32_t)P.shaper + d, 0, SH_N - 1); break;
     case PG_FILTER: P.ftype = (uint8_t)clamp((int32_t)P.ftype + d, 0, F_N - 1); break;
     case PG_OSCA: P.wave[0] = (uint8_t)clamp((int32_t)P.wave[0] + d, 0, W_N - 1); break;
     case PG_OSCB: P.wave[1] = (uint8_t)clamp((int32_t)P.wave[1] + d, 0, W_N - 1); break;
@@ -850,8 +895,7 @@ static void algo_turn(int32_t e)
     ui.algo_at = plat_ms();
     ui.r_main = ui.r_foot = ui.r_head = 1;
     algo_info(ui.page, &label, &val);
-    if (ui.page == PG_PERFORM) app_say("SHAPER SOFT", "MORE TO COME");
-    else app_say(label, val);
+    app_say(label, val);
 }
 
 /* ------------------------------------------------------------------------------------------------ input --- */
@@ -1488,6 +1532,65 @@ static void draw_mix(uint16_t ac)
            UC_LBL);
 }
 
+/* SHAPER: the curve (the sound in across, out up, -1 .. 1 each way), the part the sound swings over lit, and dots
+ * where it reaches; the line the dry sound would follow, dotted */
+static const char *const SH_SAYS[SH_N] = {"WARM SATURATION", "CLIPPED FLAT", "SINE WAVEFOLDER", "TRIANGLE FOLDER",
+                                          "ONE HARMONIC", "BOTTOM FOLDED UP", "EVEN HARMONICS", "FEWER BITS"};
+static const char *const SH_KNOB[SH_N] = {"SHAPE: OFFSET", "SHAPE: OFFSET", "SHAPE: OFFSET", "SHAPE: OFFSET",
+                                          "SHAPE: HARMONIC", "SHAPE: HOW MUCH", "SHAPE: BEND", "SHAPE: RATE"};
+
+static void draw_shaper(uint16_t ac)
+{
+    enum { X0 = 46, W = 148, YC = 92, H = 52 };
+    static float xi[W], yo[W];
+    float pk = fm_minf(dsp_shaper_in(), 1.0f), e[2], f[2];
+    int32_t c, py = 0;
+    uint32_t sh = P.shaper < SH_N ? P.shaper : 0u, i;
+    char t[48], h[16];
+    const char *u;
+    chip(ac);
+    text_r(230, 7, &FONT_XS, SH_SAYS[sh], UC_LBL);
+    text_r(230, 20, &FONT_XS, SH_KNOB[sh], UC_LBL);
+    cv_rect(X0, YC, W, 1, UC_GRID2);
+    cv_rect(X0 + W / 2, YC - H, 1, 2 * H + 1, UC_GRID2);
+    for (c = 0; c < W; c += 4) cv_rect(X0 + c, YC - (2 * c - (W - 1)) * H / (W - 1), 1, 1, UC_LBL);
+    text_r(X0 - 4, YC - H - 2, &FONT_T, "OUT", UC_LBL);
+    cv_text(X0 + W + 4, YC + 3, &FONT_T, "IN", UC_LBL);
+    for (c = 0; c < W; c++) xi[c] = (float)(2 * c - (W - 1)) / (float)(W - 1);
+    dsp_shaper_view(xi, yo, W);
+    for (c = 0; c < W; c++) {                /* the curve: bright where the sound goes */
+        int32_t y = YC - iround(fm_clampf(yo[c], -1.0f, 1.0f) * (float)H);
+        uint16_t col = fm_fabsf(xi[c]) <= pk ? ac : blend(ac, UC_BG, 100);
+        if (c) {
+            cv_line(X0 + c - 1, py, X0 + c, y, col);
+            cv_line(X0 + c - 1, py + 1, X0 + c, y + 1, col);
+        }
+        py = y;
+    }
+    e[0] = -pk;
+    e[1] = pk;
+    dsp_shaper_view(e, f, 2u);
+    for (i = 0; i < 2u; i++) {               /* where the sound reaches, either way */
+        int32_t x = X0 + iround((e[i] + 1.0f) * 0.5f * (float)(W - 1));
+        int32_t y = YC - iround(fm_clampf(f[i], -1.0f, 1.0f) * (float)H);
+        disc(x, y, 4, blend(UC_TXT, UC_BG, 60));
+        disc(x, y, 2, UC_TXT);
+    }
+    t[0] = 0;
+    if (!P.drive && !(dv.moved & 1u << D_DRIVE)) text_cat(t, "DRIVE 0: THE SHAPER IS OFF");
+    else {
+        text_cat(t, P.place == PL_POST ? "AFTER THE FILTER" : "BEFORE THE FILTER");
+        if (sh == SH_CRUSH && P.shape) {
+            hz_text(dsp_crush_hz((float)P.shape / 100.0f), h, &u);
+            text_cat(t, ", HELD AT ");
+            text_cat(t, h);
+            text_cat(t, " ");
+            text_cat(t, u);
+        }
+    }
+    text_c(120, 151, &FONT_T, t, UC_LBL);
+}
+
 /* AMP: the envelope's shape, with the note's place on it */
 static float amp_seg(uint32_t seg, float u, float s, int lin)   /* level at u (0..1) along segment seg */
 {
@@ -1698,7 +1801,7 @@ static void draw_setup(uint16_t ac)
 static int animated(void)                 /* the pages that move with the sound */
 {
     return ui.page == PG_PERFORM || ui.page == PG_TUNE || ui.page == PG_FILTER || ui.page == PG_SETUP ||
-           ui.page == PG_CPU ||
+           ui.page == PG_CPU || ui.page == PG_SHAPER ||
            (ui.page == PG_AMP && dv.stage != ST_IDLE) || ui.page == PG_VOICE || page_g(ui.page) >= 0 ||
            page_mod(ui.page) ||
            (ui.page == PG_OSCA && (dv.moved & (1u << D_WARP | 1u << D_WARP_A))) ||   /* (a WARP the matrix moves) */
@@ -1716,6 +1819,7 @@ static void draw_main(void)
     case PG_OSCB: draw_osc(ac, 1); break;
     case PG_TUNE: draw_tune(ac); break;
     case PG_MIX: draw_mix(ac); break;
+    case PG_SHAPER: draw_shaper(ac); break;
     case PG_AMP: draw_amp(ac); break;
     case PG_VOICE: draw_voice(ac); break;
     case PG_SETUP: draw_setup(ac); break;
@@ -1842,6 +1946,12 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "warp_b")) *got = P.warp[1];
     else if (!strcmp(what, "wamt_a")) *got = P.wamt[0];
     else if (!strcmp(what, "wamt_b")) *got = P.wamt[1];
+    else if (!strcmp(what, "shaper")) *got = P.shaper;
+    else if (!strcmp(what, "drive")) *got = P.drive;
+    else if (!strcmp(what, "shape")) *got = P.shape;
+    else if (!strcmp(what, "shmix")) *got = 100 - P.shdry;   /* SHAPER MIX */
+    else if (!strcmp(what, "place")) *got = P.place;
+    else if (!strcmp(what, "shin")) *got = iround(dsp_shaper_in() * 1000.0f);   /* the peak into it, x 1000 */
     else if (!strcmp(what, "mode")) *got = P.mode;
     else if (!strcmp(what, "glide")) *got = P.glide;
     else if (!strcmp(what, "chan")) *got = ses.chan;

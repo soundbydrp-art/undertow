@@ -1,0 +1,50 @@
+# 0.2's store (app/tests/ut02-store.img, saved by 0.2.6-beta's simulator: ORIGIN at BEAT 43 and DRIVE 12, WOBBLE at
+# CUTOFF 45, WOBBLE the slot) under this build: 0.2's patches are shorter (no SHAPE, SHAPER MIX or PLACE), and load
+# as they were saved, the shaper as it sounded; one saved again is this build's, and comes back so
+wait 900
+expect patch 6
+expect cutoff 45
+expect dirty 0
+expect shaper 0
+expect shape 0
+expect shmix 100
+expect place 0
+expect moved 4341760
+turn PRESET -6
+wait 60
+expect patch 0
+expect beat 43
+expect drive 12
+expect shaper 0
+expect shmix 100
+expect place 0
+expect dirty 0
+# FOLD on ORIGIN, saved, and back after a power-on
+tap EDIT
+tap EDIT
+tap EDIT
+tap EDIT
+tap EDIT
+wait 30
+expect page 6
+turn ALGO 2
+turn K3 -20 200
+wait 30
+expect shaper 2
+expect shmix 80
+tap SAVE
+wait 60
+expect dirty 0
+reboot
+wait 900
+expect patch 0
+expect beat 43
+expect shaper 2
+expect shmix 80
+expect dirty 0
+# WOBBLE, saved in 0.2 and not since, as it was
+turn PRESET 6
+wait 60
+expect cutoff 45
+expect shmix 100
+expect dirty 0

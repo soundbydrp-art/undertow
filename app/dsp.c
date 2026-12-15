@@ -404,6 +404,307 @@ static inline __attribute__((always_inline)) float svf_tick(svf_t *f, const floa
     return x - c[C_SK] * v1 - v2;
 }
 
+/* -------------------------------------------------------------------------------------------- shaper --- */
+/* The shaper bends the sound through a curve, a step (16 samples) at a time at 88.2 kHz: twice the output's rate, so
+ * what the curve adds between 22 and 62 kHz is taken out by the half-band instead of folding back. It runs before the
+ * filter or after it (PLACE). DRIVE's gain g (1 + 19 d^2, SOFT's since 0.1) pushes the sound into the curve; the
+ * curves are drawn around SH_R, near the oscillators' peaks (SOFT keeps 0.5 at 0.5). SHAPE is s, 0..1:
+ *   SOFT     (tanh(g x + s) - tanh s) k        k keeps the swing between +-R at +-R (with s 0: R / tanh(g R))
+ *   HARD     (clamp(g x / R + s, -1, 1) - s) R n         n the same
+ *   FOLD     R (sin(pi/2 (g x / R + s)) - sin(pi/2 s))   a sine folding back on itself as g rises
+ *   TRIFOLD  R (tri(g x / R + s) - s)                    the same with straight lines: brighter, more metallic
+ *   CHEBY    R (T(u) - T(0)), u = clamp(1.4 (1 + 3 d^2) x, -1, 1)   T between the Chebyshev polynomials T2 .. T7 by
+ *            SHAPE; DRIVE 0 puts the oscillators' peaks near u = +-1 (where T gives its one harmonic of a sine), more
+ *            pushes them past it into its flat ends
+ *   RECT     tanh(g (x + s (|x| - x))) k          s of the bottom half turned up, then SOFT's curve
+ *   ASYM     tanh(g (x + s x^2 / R)) k            bent, then SOFT's curve: even harmonics
+ *   CRUSH    q round(x / q), held at SHAPE's rate  q from 12 bits (DRIVE 0) to 2 (DRIVE 100); SHAPE 0 not held
+ * Each takes x = 0 to 0 (silence stays silent). Then SHAPER MIX (the shaped against the dry) and, where the curve can
+ * leave DC (an offset, a rectifier, an even polynomial, a crusher), a one-pole high-pass at 5 Hz */
+#define SH_R 0.5f
+#define DC_R 0.99964387f                 /* the DC filters' pole: (1 - 2 pi 5 / 88200), 5 Hz */
+#define SHF_A 33554432.0f                /* FOLD's and TRIFOLD's phase: a quarter cycle is 2^25, then << 5 */
+#define SH_VM 62.0f                      /* (so |v| stays under 64 quarter cycles: 2^31 in that phase) */
+#define SH_EPS 1e-3f                     /* ADAA: a step in v smaller than this takes the curve at the middle */
+typedef struct {
+    uint32_t alg, inc;                   /* 1 + SH_* (0: none, DRIVE at 0); CRUSH: its rate (2^32 every sample; 0
+                                          * not held) */
+    float a, b, c, k, mix;               /* the algorithm's numbers (shp_make); SHAPER MIX (1: all of it shaped) */
+    float p[7], q[7];                    /* CHEBY: its polynomial's u .. u^7, times R; its integral's u^2 .. u^8 */
+    float e0, e1;                        /* CHEBY: the polynomial at u = -1 and 1 (beyond them, where u is held) */
+} shp_t;
+typedef struct {                         /* a channel's: the DC filter after it, CRUSH's held sample and its rate's
+                                          * phase; the block's peak in (the screen's) */
+    float x1, y1, h, pk;
+    float v1, f1;                        /* ADAA: the last sample's v and the curve's integral there */
+    uint32_t acc, dcon, aalg;            /* (aalg: the algorithm v1 and f1 are for, 0 none) */
+} shs_t;
+static shs_t shs[2];
+static float sh_in_pk;                   /* the last block's peak into the shaper (the screen's) */
+
+/* sin(pi/2 t) for |t| <= 1, within 7e-5 */
+static inline __attribute__((always_inline)) float sin_q(float t)
+{
+    float z = t * t;
+    return t * (1.57032107f + z * (-0.64211815f + z * 0.0718652496f));
+}
+
+/* FOLD and TRIFOLD: the triangle (-1 .. 1, rising through 0 at v = 0, a quarter cycle a unit) at v, |v| <= SH_VM, from a
+ * phase's top bits (|i| by its bits: |i| - 1 below 0, a step of 2^-30 apart). off: 2^30 for the triangle at v, 2^31 at
+ * v + 1; *fall: -1 where it falls, 0 where it rises */
+static inline __attribute__((always_inline)) float tri_at(float v, uint32_t off, int32_t *fall)
+{
+    int32_t i = (int32_t)(((uint32_t)(int32_t)(v * SHF_A) << 5) + off);
+    *fall = i >> 31;
+    return (float)(i ^ (i >> 31)) * (1.0f / 1073741824.0f) - 1.0f;
+}
+
+/* The curves that fold or clip alias most (they make harmonics far above 44 kHz, which fold back): HARD, FOLD,
+ * TRIFOLD and CHEBY take the curve's average between this sample's v and the last's, its integral's difference over theirs
+ * (first-order antiderivative anti-aliasing); a step too small for that takes the curve at the middle. Each: the
+ * curve f at v, and its integral F (one that is periodic for the folds) */
+static inline __attribute__((always_inline)) float hard_f(float v) { return fm_clampf(v, -1.0f, 1.0f); }
+static inline __attribute__((always_inline)) float hard_F(float v)
+{
+    float u = fm_fabsf(v);
+    return u <= 1.0f ? 0.5f * v * v : u - 0.5f;
+}
+static inline __attribute__((always_inline)) float fold_f(float v)
+{
+    int32_t fl;
+    return sin_q(tri_at(v, 0x40000000u, &fl));
+}
+static inline __attribute__((always_inline)) float fold_F(float v)   /* -(2 / pi) cos(pi/2 v) */
+{
+    int32_t fl;
+    return -0.63661977f * sin_q(tri_at(v, 0x80000000u, &fl));
+}
+static inline __attribute__((always_inline)) float tri_f(float v)
+{
+    int32_t fl;
+    return tri_at(v, 0x40000000u, &fl);
+}
+static inline __attribute__((always_inline)) float tri_F(float v)   /* (t^2 - 1) / 2 rising, (1 - t^2) / 2 falling */
+{
+    int32_t fl;
+    float t = tri_at(v, 0x40000000u, &fl);
+    return (t * t - 1.0f) * (fl ? -0.5f : 0.5f);
+}
+
+static inline __attribute__((always_inline)) float cheby_p(const float *p, float w)   /* at w = x a, held at +-1 */
+{
+    float u = fm_clampf(w, -1.0f, 1.0f);
+    return u * (p[0] + u * (p[1] + u * (p[2] + u * (p[3] + u * (p[4] + u * (p[5] + u * p[6]))))));
+}
+static inline __attribute__((always_inline)) float cheby_q(const shp_t *s, float w)   /* its integral */
+{
+    const float *q = s->q;
+    float u = fm_clampf(w, -1.0f, 1.0f);
+    return u * u * (q[0] + u * (q[1] + u * (q[2] + u * (q[3] + u * (q[4] + u * (q[5] + u * q[6])))))) +
+           (w - u) * (w > 0.0f ? s->e1 : s->e0);
+}
+
+/* CRUSH's steps: round(x / q) (from 8192 up: a truncation that rounds), times q */
+static inline __attribute__((always_inline)) float crush_q(float x, float a, float k, float c)
+{
+    return (float)(int32_t)(x * a + 8192.5f) * k - c;
+}
+
+/* one sample through the curve (no SHAPER MIX, no DC out): the screen's */
+static inline __attribute__((always_inline)) float shp_one(const shp_t *s, float x)
+{
+    switch (s->alg) {
+    case 1u + SH_SOFT: return s->b == 0.0f ? tanh_r(x * s->a) * s->k : tanh_r(x * s->a + s->b) * s->k - s->c;
+    case 1u + SH_HARD: return hard_f(x * s->a + s->b) * s->k - s->c;
+    case 1u + SH_FOLD: return fold_f(fm_clampf(x * s->a + s->b, -SH_VM, SH_VM)) * s->k - s->c;
+    case 1u + SH_TRIFOLD: return tri_f(fm_clampf(x * s->a + s->b, -SH_VM, SH_VM)) * s->k - s->c;
+    case 1u + SH_CHEBY: return cheby_p(s->p, x * s->a);
+    case 1u + SH_RECT: return tanh_r((x + s->b * (fm_fabsf(x) - x)) * s->a) * s->k;
+    case 1u + SH_ASYM: return tanh_r((x + s->b * x * x) * s->a) * s->k;
+    case 1u + SH_CRUSH: return crush_q(x, s->a, s->k, s->c);
+    default: return x;
+    }
+}
+
+/* the Chebyshev polynomials T2 .. T7: u^1 .. u^7 (their constants, T(0), left out) */
+static const float CHEB[6][7] = {
+    {0.0f, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {-3.0f, 0.0f, 4.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    {0.0f, -8.0f, 0.0f, 8.0f, 0.0f, 0.0f, 0.0f},
+    {5.0f, 0.0f, -20.0f, 0.0f, 16.0f, 0.0f, 0.0f},
+    {0.0f, 18.0f, 0.0f, -48.0f, 0.0f, 32.0f, 0.0f},
+    {-7.0f, 0.0f, 56.0f, 0.0f, -112.0f, 0.0f, 64.0f}};
+
+/* a step's numbers for algorithm alg: drive the gain g (0: the shaper off), dcomp SOFT's k with no offset
+ * (R / tanh(g R)), dx DRIVE's place 0..1 (CRUSH's bits), sv SHAPE 0..1, mix SHAPER MIX 0..1 */
+static inline __attribute__((always_inline)) void shp_make(uint32_t alg, float drive, float dcomp, float dx, float sv,
+                                                           float mix, shp_t *s)
+{
+    uint32_t j;
+    s->alg = drive > 0.0f ? 1u + alg : 0u;
+    s->inc = 0u;
+    s->a = drive;
+    s->b = 0.0f;
+    s->c = 0.0f;
+    s->k = dcomp;
+    s->mix = mix;
+    for (j = 0; j < 7u; j++) s->p[j] = s->q[j] = 0.0f;
+    s->e0 = s->e1 = 0.0f;
+    if (!s->alg) return;
+    switch (alg) {
+    case SH_SOFT:
+        if (sv > 0.0f) {                 /* (s 0: SOFT as it always was, to the bit) */
+            float t1 = tanh_r(drive * SH_R + sv), t0 = tanh_r(sv - drive * SH_R);
+            s->b = sv;
+            s->k = 2.0f * SH_R / (t1 - t0);
+            s->c = tanh_r(sv) * s->k;
+        }
+        break;
+    case SH_HARD: {
+        float n = 2.0f / (fm_clampf(drive + sv, -1.0f, 1.0f) - fm_clampf(sv - drive, -1.0f, 1.0f));
+        s->a = drive * (1.0f / SH_R);
+        s->b = sv;
+        s->k = SH_R * n;
+        s->c = sv * SH_R * n;
+        break;
+    }
+    case SH_FOLD:
+    case SH_TRIFOLD:
+        s->a = drive * (1.0f / SH_R);
+        s->b = sv;
+        s->k = SH_R;
+        s->c = SH_R * (alg == SH_FOLD ? sin_q(sv) : sv);
+        break;
+    case SH_CHEBY: {
+        float n = 5.0f * sv, f;
+        uint32_t lo = (uint32_t)(int32_t)n;
+        if (lo > 4u) lo = 4u;
+        f = n - (float)(int32_t)lo;      /* (int32_t: a signed conversion, the FPU's own) */
+        for (j = 0; j < 7u; j++) {
+            s->p[j] = SH_R * (CHEB[lo][j] + (CHEB[lo + 1u][j] - CHEB[lo][j]) * f);
+            s->q[j] = s->p[j] / (float)(int32_t)(j + 2u);
+        }
+        s->e0 = cheby_p(s->p, -1.0f);
+        s->e1 = cheby_p(s->p, 1.0f);
+        s->a = 1.4f * (1.0f + 3.0f * dx * dx);
+        s->b = 0.0f;
+        s->k = 1.0f;
+        break;
+    }
+    case SH_RECT:                        /* (louder as more is turned up: half the swing at all of it) */
+        s->b = sv;
+        s->k = dcomp * (1.0f + sv);
+        break;
+    case SH_ASYM: s->b = sv * (1.0f / SH_R); break;
+    case SH_CRUSH: {
+        float q = fm_exp2f(10.0f * dx - 11.0f);
+        s->a = 1.0f / q;
+        s->k = q;
+        s->c = 8192.0f * q;
+        if (sv > 0.0f)                   /* (the rate over 88.2 kHz, under 1, as 2^32 a sample) */
+            s->inc = (uint32_t)(int32_t)(fm_minf(fm_exp2f(-7.5f * sv), 0.99999988f) * 2147483648.0f) << 1;
+        break;
+    }
+    default: break;
+    }
+}
+
+/* an ADAA curve over the step: v = x a + b (clamped to lim), the curve's average from the last v, times k, less c */
+#define ADAA_RUN(fF, ff, lim)                                                                                       \
+    do {                                                                                                          \
+        float v0 = st->v1, f0 = st->f1;                                                                            \
+        if (st->aalg != s->alg) {        /* (a curve that has just started: from where the sound is) */           \
+            v0 = fm_clampf(x[0] * a + b, -(lim), (lim));                                                           \
+            f0 = fF(v0);                                                                                           \
+            st->aalg = s->alg;                                                                                     \
+        }                                                                                                          \
+        for (j = 0; j < 16u; j++) {                                                                                \
+            float v = fm_clampf(x[j] * a + b, -(lim), (lim)), f1 = fF(v), dd = v - v0, y;                          \
+            if (fm_fabsf(dd) > SH_EPS) y = (f1 - f0) / dd;                                                         \
+            else y = ff(0.5f * (v + v0));                                                                          \
+            v0 = v;                                                                                                \
+            f0 = f1;                                                                                               \
+            x[j] = y * k - c;                                                                                      \
+        }                                                                                                          \
+        st->v1 = v0;                                                                                               \
+        st->f1 = f0;                                                                                               \
+    } while (0)
+
+/* the shaper over a step's 16 samples of x, in place: the curve, SHAPER MIX, the DC out. st: the channel's state */
+static inline __attribute__((always_inline)) void shape_run(float *x, const shp_t *s, shs_t *st)
+{
+    float d[16], a = s->a, b = s->b, c = s->c, k = s->k, w = s->mix;
+    uint32_t j, m = 0;
+    fm_bits_t u;
+    for (j = 0; j < 16u; j++) {          /* the peak in, for the screen (|x|'s bits order as |x| does) */
+        u.f = x[j];
+        if ((u.u & 0x7FFFFFFFu) > m) m = u.u & 0x7FFFFFFFu;
+    }
+    u.u = m;
+    if (u.f > st->pk) st->pk = u.f;
+    if (s->alg != 1u + SH_HARD && s->alg != 1u + SH_FOLD && s->alg != 1u + SH_TRIFOLD && s->alg != 1u + SH_CHEBY)
+        st->aalg = 0u;
+    if (!s->alg) return;
+    if (w < 1.0f)
+        for (j = 0; j < 16u; j++) d[j] = x[j];
+    switch (s->alg) {
+    case 1u + SH_SOFT:
+        if (b == 0.0f)                   /* (0.1's SOFT, to the bit) */
+            for (j = 0; j < 16u; j++) x[j] = tanh_r(x[j] * a) * k;
+        else
+            for (j = 0; j < 16u; j++) x[j] = tanh_r(x[j] * a + b) * k - c;
+        break;
+    case 1u + SH_HARD: ADAA_RUN(hard_F, hard_f, 3.0e38f); break;
+    case 1u + SH_FOLD: ADAA_RUN(fold_F, fold_f, SH_VM); break;
+    case 1u + SH_TRIFOLD: ADAA_RUN(tri_F, tri_f, SH_VM); break;
+    case 1u + SH_CHEBY: {
+        const float *p = s->p;
+#define CHEBY_F(w) cheby_q(s, w)
+#define CHEBY_P(w) cheby_p(p, w)
+        ADAA_RUN(CHEBY_F, CHEBY_P, 3.0e38f);
+#undef CHEBY_F
+#undef CHEBY_P
+        break;
+    }
+    case 1u + SH_RECT:
+        for (j = 0; j < 16u; j++) x[j] = tanh_r((x[j] + b * (fm_fabsf(x[j]) - x[j])) * a) * k;
+        break;
+    case 1u + SH_ASYM:
+        for (j = 0; j < 16u; j++) x[j] = tanh_r((x[j] + b * x[j] * x[j]) * a) * k;
+        break;
+    case 1u + SH_CRUSH: {
+        uint32_t acc = st->acc, inc = s->inc;
+        float h = st->h;
+        if (!inc)
+            for (j = 0; j < 16u; j++) x[j] = h = crush_q(x[j], a, k, c);
+        else
+            for (j = 0; j < 16u; j++) {  /* held: a new step only as the rate's phase wraps */
+                uint32_t n = acc + inc;
+                if (n < acc) h = crush_q(x[j], a, k, c);
+                acc = n;
+                x[j] = h;
+            }
+        st->acc = acc;
+        st->h = h;
+        break;
+    }
+    default: break;
+    }
+    if (w < 1.0f)
+        for (j = 0; j < 16u; j++) x[j] = d[j] + (x[j] - d[j]) * w;
+    if (st->dcon) {
+        float x1 = st->x1, y1 = st->y1;
+        for (j = 0; j < 16u; j++) {
+            float yy = x[j] - x1 + DC_R * y1;
+            x1 = x[j];
+            y1 = yy;
+            x[j] = yy;
+        }
+        st->x1 = x1;
+        st->y1 = y1;
+    }
+}
+
 #define KEY_REF 36.0f                    /* the note KEY tracking turns on: at C2 the cutoff is as set */
 
 static float f_k, f_sk = 2.0f;           /* the ladder's feedback and the SVF's 1/Q, smoothed */
@@ -493,6 +794,26 @@ float dsp_filter_mag(float hz)
         return w * w / m2;
     }
 }
+
+/* the shaper's curve as it is now: its knobs, and the matrix's moves at the last block's end */
+void dsp_shaper_view(const float *x, float *y, uint32_t n)
+{
+    shp_t s;
+    uint32_t i, mv = dmask;
+    float dx = (float)P.drive / 100.0f, sv = (float)P.shape / 100.0f, mix = (float)(100 - (int32_t)P.shdry) / 100.0f;
+    float drive, dcomp;
+    if (mv & DM(D_DRIVE)) dx = fm_clampf(dx + dv.mod[D_DRIVE], 0.0f, 1.0f);
+    if (mv & DM(D_SHAPE)) sv = fm_clampf(sv + dv.mod[D_SHAPE], 0.0f, 1.0f);
+    if (mv & DM(D_SHAPER_MIX)) mix = fm_clampf(mix + dv.mod[D_SHAPER_MIX], 0.0f, 1.0f);
+    drive = P.drive || (mv & DM(D_DRIVE)) ? 1.0f + 19.0f * dx * dx : 0.0f;
+    dcomp = drive > 0.0f ? 0.5f / tanh_r(drive * 0.5f) : 0.0f;
+    shp_make(P.shaper < SH_N ? P.shaper : SH_SOFT, drive, dcomp, dx, fm_clampf(sv, 0.0f, 1.0f),
+             fm_clampf(mix, 0.0f, 1.0f), &s);
+    for (i = 0; i < n; i++) y[i] = s.alg ? x[i] + (shp_one(&s, x[i]) - x[i]) * s.mix : x[i];
+}
+float dsp_shaper_in(void) { return sh_in_pk; }
+float dsp_crush_bits(float drive) { return 12.0f - 10.0f * drive; }
+float dsp_crush_hz(float shape) { return shape > 0.0f ? FS2 * fm_exp2f(-7.5f * shape) : 0.0f; }
 
 /* ------------------------------------------------------------------------------------------ half-band --- */
 #define HB_N 55u                         /* 55 taps, Kaiser beta 7: flat to 18.5 kHz, -70 dB past 25.6 kHz */
@@ -765,7 +1086,10 @@ static int was_mono = 1, last_stereo;
  * and samples (in RAM) */
 typedef struct {
     float gk, a_lin, a_k, sus, d_k, r_k, d_lin, r_lin;      /* GLIDE; the amp's attack, decay and release */
-    float ga, gb, subg, noiseg, drive, dcomp, outg;          /* A-B, SUB, NOISE, DRIVE, LEVEL */
+    float ga, gb, subg, noiseg, drive, dcomp, outg;          /* A-B, SUB, NOISE, DRIVE (its gain; SOFT's k), LEVEL */
+    float dx, shv, shmix;                                    /* DRIVE's place, SHAPE, SHAPER MIX: 0..1 */
+    uint32_t sh, post, shdc;                                 /* the ALGORITHM (SH_*); PLACE after the filter; the
+                                                              * shaper can leave DC (taken out after it) */
     float bp, ra, rb, half_hz, sub_div;                      /* B PITCH; the beat; the sub's octave */
     float lc, key, kt, skt;                                  /* CUTOFF (log2 Hz), KEY, RES as k and 1/Q */
     float bendf, tune_st;                                    /* BEND (semitones), TUNE (cents to semitones) */
@@ -866,9 +1190,10 @@ static inline __attribute__((always_inline)) void mov_step(float f0, float note,
 #define NST_MAX 16u                      /* steps in a block: 128 frames at most */
 typedef struct {                         /* the rest of a step, for the chain and the output */
     float c[C_N];                        /* the filter's coefficients */
-    float drive, dcomp, subg, subk, gl1, gr1, pinc;   /* SOFT; the sub's level and scale; LEVEL and PAN; the scope */
+    float subg, subk, gl1, gr1, pinc;    /* the sub's level and scale; LEVEL and PAN; the scope */
     const int16_t *st;                   /* the sub's table, its shift and increment */
     uint32_t ssh, sub_inc, thru, noise;  /* (the THRU sub and the noise: this step's in sbuf and nbuf) */
+    uint32_t shi;                        /* the shaper's numbers: shq[shi] */
 } cstep_t;
 static ostep_t ost[NST_MAX][2];
 static cstep_t cst[NST_MAX];
@@ -878,9 +1203,10 @@ static float sbuf[NST_MAX * 16u], nbuf[NST_MAX * 16u];   /* the THRU sub; the no
 static float hb[2][HB_H + NST_MAX * 16u];   /* each channel's half-band history, then the block after the filter */
 static float dout[2][NST_MAX * 8u];      /* each channel after the chain, 44.1 kHz */
 static uint32_t one_bus;                 /* the second core's half of the voices is empty: its buses go unused */
+static shp_t shq[NST_MAX];               /* the shaper's numbers this block: a new one only when a step's differ */
+static struct { float drive, dx, sv, mix; uint32_t alg, i; } shc;   /* the last ones' inputs, and where they went */
 /* a warp can leave DC in the oscillators (BEND's pushed saw, RM's product): while one is on, a one-pole high-pass at
  * 5 Hz takes it out of each channel, from rest when it starts (no step), and off with the warps (none to take out) */
-#define DC_R 0.99964387f                 /* (1 - 2 pi 5 / 88200) */
 typedef struct { float x1, y1; uint32_t on; } dcb_t;
 static dcb_t dcb[2];
 
@@ -942,6 +1268,7 @@ PLAT_RAM_CODE __attribute__((flatten)) static void ctl_pass(uint32_t n)
         float note, f0, fa, fb, fs, bhz, m[D_N];
         float ra = K.ra, rb = K.rb, hh = K.half_hz, ga = K.ga, gb = K.gb, subg = K.subg, noiseg = K.noiseg;
         float drive = K.drive, dcomp = K.dcomp, kt = K.kt, skt = K.skt, lmod = 0.0f, wk = -1.0f, gl1, gr1;
+        float dx = K.dx, sv = K.shv, smix = K.shmix;
         float dk[2] = {-1.0f, -1.0f}, wa[2] = {K.wa[0], K.wa[1]};
         uint32_t dm = K.dm, sl0;
         if (glide_on) note_cur += (note_tgt - note_cur) * K.gk; else note_cur = note_tgt;
@@ -980,11 +1307,13 @@ PLAT_RAM_CODE __attribute__((flatten)) static void ctl_pass(uint32_t n)
             }
             if (dm & DM(D_SUB)) subg = fm_clampf(K.subg + m[D_SUB], 0.0f, 1.0f);
             if (dm & DM(D_NOISE)) noiseg = fm_clampf((float)P.noise * 0.01f + m[D_NOISE], 0.0f, 1.0f) * 0.35f;
-            if (dm & DM(D_DRIVE)) {      /* (moved, SOFT stays in: no jump in and out of it at 0) */
-                float dx = fm_clampf((float)P.drive * 0.01f + m[D_DRIVE], 0.0f, 1.0f);
+            if (dm & DM(D_DRIVE)) {      /* (moved, the shaper stays in: no jump in and out of it at 0) */
+                dx = fm_clampf((float)P.drive * 0.01f + m[D_DRIVE], 0.0f, 1.0f);
                 drive = 1.0f + 19.0f * dx * dx;
                 dcomp = 0.5f / tanh_r(drive * 0.5f);
             }
+            if (dm & DM(D_SHAPE)) sv = fm_clampf(K.shv + m[D_SHAPE], 0.0f, 1.0f);
+            if (dm & DM(D_SHAPER_MIX)) smix = fm_clampf(K.shmix + m[D_SHAPER_MIX], 0.0f, 1.0f);
             if (dm & DM(D_CUTOFF)) lmod = m[D_CUTOFF] * 10.0f;   /* +-10 octaves at full depth */
             if (dm & DM(D_RES)) {
                 float rx = fm_clampf((float)P.res * 0.01f + m[D_RES], 0.0f, 1.0f);
@@ -1048,8 +1377,15 @@ PLAT_RAM_CODE __attribute__((flatten)) static void ctl_pass(uint32_t n)
         e->ssh = 32u - TBITS[sl0];
         e->subg = subg;
         e->pinc = cc.pinc;
-        e->drive = drive;
-        e->dcomp = dcomp;
+        if (sbk == 0u || drive != shc.drive || dx != shc.dx || sv != shc.sv || smix != shc.mix) {
+            shc.i = sbk == 0u ? 0u : shc.i + 1u;   /* (a new block starts the list again) */
+            shp_make(K.sh, drive, dcomp, dx, sv, smix, &shq[shc.i]);
+            shc.drive = drive;
+            shc.dx = dx;
+            shc.sv = sv;
+            shc.mix = smix;
+        }
+        e->shi = shc.i;
         e->gl1 = gl1;
         e->gr1 = gr1;
         e->thru = !K.clean && subg > 0.0f;
@@ -1257,17 +1593,22 @@ PLAT_RAM_CODE __attribute__((flatten)) static void osc_pass(uint32_t c)
 }
 
 /* 3. channel ch's chain up to the half-band: both cores' buses (the first's alone when the second has no voices), the
- * THRU sub and the noise, SOFT, the filter, into hb[ch] after its history */
-static inline __attribute__((always_inline)) void chain_filt(uint32_t ch)
+ * THRU sub and the noise, the shaper and the filter (in PLACE's order), into hb[ch] after its history. Its own RAM
+ * function (one copy, for chain_pass and filt_pass both), flattened (everything it calls inlined) */
+PLAT_RAM_CODE __attribute__((noinline, flatten)) static void chain_filt(uint32_t ch)
 {
-    uint32_t sb, j, ns = nst_blk, type = K.ftype;
+    uint32_t sb, j, k, ns = nst_blk, type = K.ftype, post = K.post;
     const int32_t *b0 = ibus[0][ch], *b1 = ibus[1][ch];
     lad_t *ld = &lad[ch];
     svf_t *sv = &svf[ch];
     dcb_t *dc = &dcb[ch];
+    shs_t *st = &shs[ch];
     float *h = hb[ch] + HB_H;
     if (K.warped && !dc->on) dc->x1 = dc->y1 = 0.0f;
     dc->on = K.warped;
+    if (K.shdc && !st->dcon) st->x1 = st->y1 = 0.0f;   /* (from rest: no step as it starts) */
+    st->dcon = K.shdc;
+    st->pk = 0.0f;
     for (sb = 0; sb < ns; sb++) {
         const cstep_t *e = &cst[sb];
         const float *c = e->c;
@@ -1291,14 +1632,17 @@ static inline __attribute__((always_inline)) void chain_filt(uint32_t ch)
             for (j = 0; j < 16u; j++) x[j] += sbuf[sb * 16u + j];
         if (e->noise)
             for (j = 0; j < 16u; j++) x[j] += nbuf[sb * 16u + j];
-        if (e->drive > 0.0f) {           /* SOFT: tanh, 0.5 kept at 0.5 */
-            float d = e->drive, k = e->dcomp;
-            for (j = 0; j < 16u; j++) x[j] = tanh_r(x[j] * d) * k;
+#if defined(__clang__)
+#pragma clang loop unroll(disable)
+#endif
+        for (k = 0; k < 2u; k++) {       /* the shaper before the filter, or after it: one call to each */
+            if (k == post) shape_run(k ? y : x, &shq[e->shi], st);
+            if (k) continue;
+            if (type == F_LP24)
+                for (j = 0; j < 16u; j++) y[j] = ladder(ld, c, x[j]);
+            else
+                for (j = 0; j < 16u; j++) y[j] = svf_tick(sv, c, x[j], type);
         }
-        if (type == F_LP24)
-            for (j = 0; j < 16u; j++) y[j] = ladder(ld, c, x[j]);
-        else
-            for (j = 0; j < 16u; j++) y[j] = svf_tick(sv, c, x[j], type);
     }
 }
 
@@ -1447,6 +1791,7 @@ static void passes(float *l, float *r, uint32_t n)
     lad_t lk;
     svf_t sk;
     dcb_t dk;
+    shs_t shk;
     float hk[HB_H];
 #endif
     one_bus = !(UPPER(0) < osc[0].n || UPPER(1) < osc[1].n);   /* (one voice each: all on the first core) */
@@ -1505,6 +1850,7 @@ static void passes(float *l, float *r, uint32_t n)
             lk = lad[1];
             sk = svf[1];
             dk = dcb[1];
+            shk = shs[1];
             for (j = 0; j < HB_H; j++) hk[j] = hb[1][j];
             on2 = plat_cpu2_run(chain_pass, 1u);
         }
@@ -1518,6 +1864,7 @@ static void passes(float *l, float *r, uint32_t n)
                 lad[1] = lk;
                 svf[1] = sk;
                 dcb[1] = dk;
+                shs[1] = shk;
                 for (j = 0; j < HB_H; j++) hb[1][j] = hk[j];
                 on2 = 0;
             }
@@ -1615,6 +1962,11 @@ static void block_settings(void)
     K.noiseg = (float)P.noise / 100.0f * 0.35f;
     K.drive = P.drive ? 1.0f + 19.0f * dx * dx : 0.0f;
     K.dcomp = K.drive > 0.0f ? 0.5f / tanh_r(K.drive * 0.5f) : 0.0f;
+    K.dx = dx;
+    K.sh = P.shaper < SH_N ? P.shaper : SH_SOFT;
+    K.shv = (float)(int32_t)(P.shape <= 100u ? P.shape : 100u) / 100.0f;
+    K.shmix = (float)(int32_t)(100u - (P.shdry <= 100u ? P.shdry : 100u)) / 100.0f;
+    K.post = P.place == PL_POST;
     K.outg = OUT_G * 2.0f * ((float)P.level / 100.0f) * ((float)P.level / 100.0f);
     K.bp = fm_exp2f((float)P.bpitch / 12.0f);            /* B PITCH and the beat as ratios */
     K.lc = fm_log2f(dsp_cutoff_law(P.cutoff));
@@ -1664,6 +2016,7 @@ void dsp_render(float *l, float *r, uint32_t n)
     }
     K.tune_st = tune_ct / 100.0f;
     K.warped = P.wamt[0] || P.wamt[1] || (dmask & (DM(D_WARP) | DM(D_WARP_A) | DM(D_WARP_B)));
+    K.shdc = (P.drive || (dmask & DM(D_DRIVE))) && (K.sh > SH_TRIFOLD || P.shape || (dmask & DM(D_SHAPE)));
     mono = mono_p;
     if (K.ftype != last_ftype) {         /* a new filter starts from rest: no old state thumps */
         for (o = 0; o < 2u; o++) {
@@ -1678,6 +2031,7 @@ void dsp_render(float *l, float *r, uint32_t n)
         svf[1].ic2 = svf[0].ic2;
         for (j = 0; j < HB_H; j++) hb[1][j] = hb[0][j];
         dcb[1] = dcb[0];
+        shs[1] = shs[0];
     }
     was_mono = mono;
     K.xfade = 0;
@@ -1697,8 +2051,12 @@ void dsp_render(float *l, float *r, uint32_t n)
         svf[o].ic2 = fm_flush(svf[o].ic2);
         dcb[o].x1 = fm_flush(dcb[o].x1);
         dcb[o].y1 = fm_flush(dcb[o].y1);
+        shs[o].x1 = fm_flush(shs[o].x1);
+        shs[o].y1 = fm_flush(shs[o].y1);
+        shs[o].h = fm_flush(shs[o].h);
         for (v = 0; v < osc[o].n; v++) dv.uph[o][v] = (float)(int32_t)(osc[o].ph[v] >> 1) * (1.0f / 2147483648.0f);
     }
+    sh_in_pk = K.mono ? shs[0].pk : fm_maxf(shs[0].pk, shs[1].pk);
     dv.env = env;
     dv.stage = stage;
     dv.peak = K.pk;
