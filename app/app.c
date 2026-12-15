@@ -397,12 +397,15 @@ static void midi_block(void)             /* render */
 }
 
 /* ---------------------------------------------------------------------------------------------- render --- */
-/* the output's limit: straight up to 0.7 of full scale, then a soft shoulder to 1 (from FM-1 KEYS) */
-static inline float soft_limit(float x)
+/* the output's limit: straight up to 0.7 of full scale, then a soft shoulder to 1 (from FM-1 KEYS). Inline: called
+ * twice a frame (a call each was most of its time); |x| against 0.7 as bits, which order as the numbers do */
+static inline __attribute__((always_inline)) float soft_limit(float x)
 {
-    float a = fm_fabsf(x);
-    if (a <= 0.7f) return x;
-    a = 0.7f + 0.3f * fm_tanhf((a - 0.7f) / 0.3f);
+    fm_bits_t b;
+    float a;
+    b.f = x;
+    if ((b.u & 0x7FFFFFFFu) <= 0x3F333333u) return x;   /* (0.7f) */
+    a = 0.7f + 0.3f * fm_tanhf((fm_fabsf(x) - 0.7f) / 0.3f);
     return x < 0.0f ? -a : a;
 }
 
@@ -428,10 +431,19 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     dsp_render(bl, br, n & ~7u);
     t2 = plat_ticks24();
     for (i = n & ~7u; i < n; i++) bl[i] = br[i] = 0.0f;
-    for (i = 0; i < n; i++) {
-        gain_now += (gain - gain_now) * 0.004f;   /* (~5 ms: MASTER turned, no step) */
-        lr[2u * i] = (int32_t)(soft_limit(bl[i] * 1.2f) * gain_now);
-        lr[2u * i + 1u] = (int32_t)(soft_limit(br[i] * 1.2f) * gain_now);
+    {
+        float g = gain_now;
+        int still = 0;
+        for (i = 0; i < n; i++) {
+            if (!still) {                /* (~5 ms: MASTER turned, no step; settled, it stays) */
+                float ng = g + (gain - g) * 0.004f;
+                still = ng == g;
+                g = ng;
+            }
+            lr[2u * i] = (int32_t)(soft_limit(bl[i] * 1.2f) * g);
+            lr[2u * i + 1u] = (int32_t)(soft_limit(br[i] * 1.2f) * g);
+        }
+        gain_now = g;
     }
     t3 = plat_ticks24();
     {
@@ -1603,13 +1615,15 @@ static void draw_cpu(uint16_t ac)
     float v[10], sum = 0.0f;
     uint32_t i;
     int32_t y, w;
+    int two = two_cores && plat_cpu2_on();   /* (one core: the second's half is done here, after the first's) */
     v[0] = prof_ev;
     for (i = 0; i < DSP_PR_N; i++) v[1u + i] = dv.prof[i];
     v[9] = prof_lim;
     chip(ac);
     for (i = 0; i < 10u; i++) {
         y = 34 + (int32_t)i * 11;
-        cv_text(10, y, &FONT_T, PART[i], i == 4u || i == 6u ? UC_LBL : UC_TXT);
+        cv_text(10, y, &FONT_T, (i == 4u || i == 6u) && !two ? "  2ND HALF, HERE" : PART[i],
+                i == 4u || i == 6u ? UC_LBL : UC_TXT);
         pct1(v[i], t);
         text_r(150, y, &FONT_T, t, UC_TXT);
         w = (int32_t)(v[i] * 4.0f + 0.5f);   /* (20 % across) */
