@@ -184,7 +184,7 @@ int main(void)
         check(same < 8, "LFO 2 S&H: different levels a second on", same, 0.0);
     }
 
-    /* --- routes: PITCH by 24 semitones at full depth; CUTOFF; nothing from WARP */
+    /* --- routes: PITCH by 24 semitones at full depth; CUTOFF; WARP */
     patch_plain();
     P.g[G_ENV1].stock = STK_RISE;        /* (rises to 1 and stays) */
     P.g[G_ENV1].rate = 0;
@@ -214,10 +214,10 @@ int main(void)
     P.mod[D_PITCH][SRC_ENV1] = 0;
     P.cutoff = 100;
     P.sub = 0;
-    P.mod[D_WARP][SRC_ENV1] = 100;       /* WARP: a later build's */
+    P.mod[D_WARP][SRC_ENV1] = 100;       /* WARP (SYNC on both): the slaves at 16 times the voice, whole cycles */
     for (i = 0; i < 20; i++) block();
     t = out_hz(200);
-    check(near(t, 110.0, 0.5) && !(dv.moved & 1u << D_WARP), "ENV 1 -> WARP (later): nothing moves", t, 110.0);
+    check(near(t, 1760.0, 2.0) && (dv.moved & 1u << D_WARP), "ENV 1 -> WARP 100 (SYNC): the slave at 16x", t, 1760.0);
     P.mod[D_WARP][SRC_ENV1] = 0;
     P.cutoff = 50;
     P.mod[D_CUTOFF][SRC_LFO1] = 100;     /* +-10 octaves */

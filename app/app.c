@@ -183,6 +183,8 @@ static int patch_valid(const patch_t *p)
         if (!shape_valid(&p->g[o], G_IS_LFO(o))) return 0;
     for (o = 0; o < D_N * SRC_N; o++)
         if (p->mod[o / SRC_N][o % SRC_N] < -100 || p->mod[o / SRC_N][o % SRC_N] > 100) return 0;
+    for (o = 0; o < 2u; o++)
+        if (p->warp[o] >= WP_N || p->wamt[o] > 100u) return 0;
     return p->bpitch >= -24 && p->bpitch <= 24 && p->beat <= 100u && p->beat_mode < BM_N && p->width <= 100u &&
            p->blend <= 100u && p->mix <= 100u && p->sub <= 100u && p->sub_wave < SUB_N && p->sub_clean <= 1u &&
            p->noise <= 100u && p->shaper < SH_N && p->drive <= 100u && p->ftype < F_N && p->cutoff <= 100u &&
@@ -644,6 +646,7 @@ static void move_lights(uint32_t *bright, uint32_t *mid, uint32_t *dim);
 static void move_patch_loaded(void);
 
 static const char *const PATH_NAME[2] = {"THRU", "CLEAN"};
+static const char *const WARP_NAME[WP_N] = {"SYNC", "BEND", "PWM", "MIRROR", "QUANT", "PD", "FM", "RM"};
 static const char *const PHASE_NAME[PH_N] = {"FREE", "RESET", "RANDOM"};
 
 static void ctl_set(ctl_t *c, const char *label, uint8_t fmt, int16_t lo, int16_t hi, void *p)
@@ -675,8 +678,9 @@ static void controls(uint32_t page, ctl_t c[4])
         break;
     case PG_OSCA:
     case PG_OSCB:
-        ctl_set(&c[0], "WARP", FM_DEAD, 0, 100, 0);
-        ctl_set(&c[1], "AMOUNT", FM_DEAD, 0, 100, 0);
+        ctl_set(&c[0], "WARP", FM_ENUM, 0, WP_N - 1, &P.warp[o]);
+        c[0].names = WARP_NAME;
+        ctl_set(&c[1], "AMOUNT", FM_PCT, 0, 100, &P.wamt[o]);
         ctl_set(&c[2], "VOICES", FM_NUM, 1, DSP_NUNI, &P.voices[o]);
         ctl_set(&c[3], "DETUNE", FM_DETUNE, 0, 100, &P.detune[o]);
         break;
@@ -1347,10 +1351,11 @@ static void wave_copy(const int16_t *t, uint32_t len, float ph, int32_t x0, int3
 
 static void draw_osc(uint16_t ac, uint32_t o)
 {
-    uint32_t len, n = P.voices[o], v, order[DSP_NUNI], i, j;
-    float sc, det = (float)P.detune[o] / 100.0f;
-    const int16_t *t = dsp_table(P.wave[o], 160.0f, &len, &sc);
+    static int16_t t[512];               /* (the wave as its WARP bends it now) */
+    uint32_t len = 512u, n = P.voices[o], v, order[DSP_NUNI], i, j;
+    float det = (float)P.detune[o] / 100.0f;
     char s[24];
+    dsp_warp_view(o, t, len);
     chip(ac);
     int_text((int32_t)n, s);
     text_cat(s, n == 1u ? " VOICE" : " VOICES");
@@ -1695,7 +1700,9 @@ static int animated(void)                 /* the pages that move with the sound 
     return ui.page == PG_PERFORM || ui.page == PG_TUNE || ui.page == PG_FILTER || ui.page == PG_SETUP ||
            ui.page == PG_CPU ||
            (ui.page == PG_AMP && dv.stage != ST_IDLE) || ui.page == PG_VOICE || page_g(ui.page) >= 0 ||
-           page_mod(ui.page);
+           page_mod(ui.page) ||
+           (ui.page == PG_OSCA && (dv.moved & (1u << D_WARP | 1u << D_WARP_A))) ||   /* (a WARP the matrix moves) */
+           (ui.page == PG_OSCB && (dv.moved & (1u << D_WARP | 1u << D_WARP_B)));
 }
 
 static void draw_main(void)
@@ -1831,6 +1838,10 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "wave_a")) *got = P.wave[0];
     else if (!strcmp(what, "wave_b")) *got = P.wave[1];
     else if (!strcmp(what, "voices_a")) *got = P.voices[0];
+    else if (!strcmp(what, "warp_a")) *got = P.warp[0];
+    else if (!strcmp(what, "warp_b")) *got = P.warp[1];
+    else if (!strcmp(what, "wamt_a")) *got = P.wamt[0];
+    else if (!strcmp(what, "wamt_b")) *got = P.wamt[1];
     else if (!strcmp(what, "mode")) *got = P.mode;
     else if (!strcmp(what, "glide")) *got = P.glide;
     else if (!strcmp(what, "chan")) *got = ses.chan;

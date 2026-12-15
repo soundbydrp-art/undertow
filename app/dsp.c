@@ -153,6 +153,7 @@ float dsp_res_q(uint32_t res) { return res_q_x((float)res / 100.0f); }   /* Q 0.
 /* ------------------------------------------------------------------------------------------- the voice --- */
 typedef struct {
     uint32_t ph[DSP_NUNI];
+    uint32_t sph[DSP_NUNI], mph[DSP_NUNI];   /* WARP's: SYNC's slave, and FM and RM's copy of the other oscillator */
     float ratio[DSP_NUNI], gl[DSP_NUNI], gr[DSP_NUNI];   /* the layout: each voice's detune and stereo place */
     float pos[DSP_NUNI], gn[DSP_NUNI];   /* and what they come from: its place -1..1, its level (BLEND, normed) */
     uint32_t n, key;                     /* voices; the layout's knobs as last worked out */
@@ -253,6 +254,11 @@ static void phases_start(void)           /* a note from silence: the unison's ph
     for (o = 0; o < 2u; o++)
         for (v = 0; v < DSP_NUNI; v++)
             osc[o].ph[v] = P.phase == PH_RESET ? v * 0x9E3779B9u + o * 0x40000000u : rnd();
+    for (o = 0; o < 2u; o++)             /* (WARP's phases from these: no more random numbers drawn) */
+        for (v = 0; v < DSP_NUNI; v++) {
+            osc[o].sph[v] = osc[o].ph[v];
+            osc[o].mph[v] = osc[o ^ 1u].ph[v];
+        }
 }
 
 /* a note starts, or the voice moves to one (legato: a note was already held). MONO starts the AMP envelope again
@@ -541,7 +547,11 @@ static void osc_layout(uint32_t o)
     key = n | (uint32_t)P.detune[o] << 4 | (uint32_t)P.width << 12 | (uint32_t)P.blend << 20;
     if (key == q->key) return;
     q->key = key;
-    for (v = q->n; v < n; v++) q->ph[v] = q->ph[0] + v * 0x9E3779B9u;   /* new voices join spread out */
+    for (v = q->n; v < n; v++) {         /* new voices join spread out */
+        q->ph[v] = q->ph[0] + v * 0x9E3779B9u;
+        q->sph[v] = q->ph[v];
+        q->mph[v] = q->mph[0] + v * 0x9E3779B9u;
+    }
     q->n = n;
     spread = dsp_detune_cents(P.detune[o]);
     width = (float)P.width / 100.0f;
@@ -568,19 +578,79 @@ static void osc_layout(uint32_t o)
 typedef struct {
     const int16_t *t;                    /* the table for the highest voice */
     uint32_t sh, on;                     /* its shift; 0: A-B has it silent (its phases still move on) */
+    uint32_t wm, wnew, wp[4];            /* WARP: 0 none, else 1 + WP_*; SYNC begun this step; its numbers (below) */
     uint32_t inc[DSP_NUNI];              /* each voice's increment */
     int32_t ql[DSP_NUNI], qr[DSP_NUNI];  /* its gains, Q15: its place, A-B and the table's scale in them */
 } ostep_t;
 
+/* ------------------------------------------------------------------------------------------ the warps --- */
+/* WARP bends each voice's cycle before the table is read, by AMOUNT a (0..1: the knob and the matrix's move). All
+ * in integers on the phase (the FM-1's float operations each wait for the last), with no 64-bit products (beside
+ * loads they upset registers on this chip: base/bsp/docs/CPU.md). a = 0 is no warp: the plain loop, the same sound.
+ * Where a warp speeds part of the cycle up, the table one level down keeps it band-limited (up to twice the speed:
+ * 2x oversampling clears that much; past it a little alias is the warp's own grit), SYNC's slave the table for its
+ * own pitch, PWM's squeezed cycle the table for its speed */
+#define WSYNC (1u + WP_SYNC)
+#define WBEND (1u + WP_BEND)
+#define WPWM (1u + WP_PWM)
+#define WMIRROR (1u + WP_MIRROR)
+#define WQUANT (1u + WP_QUANT)
+#define WPD (1u + WP_PD)
+#define WFM (1u + WP_FM)
+#define WRM (1u + WP_RM)
+
+/* x times s/65536, for a product known to be under 2^32 and s under 2^24: about 24 bits of it */
+static inline __attribute__((always_inline)) uint32_t mulq16(uint32_t x, uint32_t s)
+{
+    return (x >> 16) * s + (((x & 0xFFFFu) * (s >> 8)) >> 8);
+}
+
+/* BEND: u + b u (1 - u), twice (b1, b2: Q15, 0..1): the cycle's content pushed smoothly toward its start */
+static inline __attribute__((always_inline)) uint32_t warp_bend(uint32_t ph, uint32_t b1, uint32_t b2)
+{
+    uint32_t v = ph >> 16, w = (v * (65536u - v)) >> 16;   /* u (1 - u), Q16, at most 0.25 */
+    ph += ((w * b1) >> 15) << 16;
+    v = ph >> 16;
+    w = (v * (65536u - v)) >> 16;
+    return ph + (((w * b2) >> 15) << 16);
+}
+
+/* PWM: the whole cycle in the first w of the time, then its start held (W = w 2^32, s = 65536 / w) */
+static inline __attribute__((always_inline)) uint32_t warp_pwm(uint32_t ph, uint32_t W, uint32_t s)
+{
+    return ph < W ? mulq16(ph, s) : 0u;
+}
+
+/* PD: half a cycle in the first w of the time, the other half in the rest, as Casio's CZ did (s1 = 32768 / w,
+ * s2 = 32768 / (1 - w)), read from r on: turned (by up to a quarter, with AMOUNT) so that the saw's jump, half way
+ * through its cycle, sits in the middle of the fast half: brighter as AMOUNT rises, the table for that speed */
+static inline __attribute__((always_inline)) uint32_t warp_pd(uint32_t ph, uint32_t W, uint32_t s1, uint32_t s2,
+                                                              uint32_t r)
+{
+    return (ph < W ? mulq16(ph, s1) : 0x80000000u + mulq16(ph - W, s2)) + r;
+}
+
+/* MIRROR: forward to p, then back to where it began by the cycle's end (P = p 2^32, s = 65536 p / (1 - p)), from r
+ * on: turned (by up to a quarter) so that neither turn is at the saw's jump, half way through its cycle */
+static inline __attribute__((always_inline)) uint32_t warp_mirror(uint32_t ph, uint32_t P_, uint32_t s, uint32_t r)
+{
+    return (ph < P_ ? ph : mulq16(0u - ph, s)) + r;
+}
+
+/* QUANT: the cycle in N steps, each read at its middle (step = (2^32 - 1) / N) */
+static inline __attribute__((always_inline)) uint32_t warp_quant(uint32_t ph, uint32_t N, uint32_t step)
+{
+    return (((ph >> 16) * N) >> 16) * step + (step >> 1);
+}
+
 /* the step's oscillator at hz into e: each voice's increment, the table for the highest voice, the gains in Q15 with
- * the table's own scale and A-B (go) folded in (at most ~0.85: room under 1) */
-static void osc_step(uint32_t o, float hz, float go, float dk, float wk, ostep_t *e)   /* dk, wk: DETUNE, WIDTH
-                                                                                     * moved (0..1), or -1 (the
-                                                                                     * layout's) */
+ * the table's own scale and A-B (go) folded in (at most ~0.85: room under 1); WARP's numbers for AMOUNT wa */
+static void osc_step(uint32_t o, float hz, float go, float dk, float wk, float wa, float mr, ostep_t *e)
+/* dk, wk: DETUNE, WIDTH moved (0..1), or -1 (the layout's); mr: the other oscillator's pitch over this one's (FM's) */
 {
     osc_t *q = &osc[o];
-    uint32_t v, L, w = P.wave[o] < W_N ? P.wave[o] : 0u;
-    float k, G, rmax = q->rmax, rb[DSP_NUNI], glb[DSP_NUNI], grb[DSP_NUNI];
+    uint32_t v, L, w = P.wave[o] < W_N ? P.wave[o] : 0u, wm = wa > 0.0f && P.warp[o] < WP_N ? 1u + P.warp[o] : 0u;
+    float k, G, rmax = q->rmax, rb[DSP_NUNI], glb[DSP_NUNI], grb[DSP_NUNI], speed = 1.0f;
     const float *r = q->ratio, *gl = q->gl, *gr = q->gr;
     hz = fm_clampf(hz, 1.0f, 20000.0f);
     if (dk >= 0.0f) {                    /* each voice's ratio, exp2 by its series (+-40 cents: under 0.01 cent off) */
@@ -602,8 +672,65 @@ static void osc_step(uint32_t o, float hz, float go, float dk, float wk, ostep_t
         gl = glb;
         gr = grb;
     }
-    L = level_for(hz * rmax);
     k = hz / FS2 * 4294967296.0f;        /* (under 2^31 at 20 kHz: a signed conversion does) */
+    e->wm = wm;
+    switch (wm) {
+    case WSYNC: {                        /* the slave at 1 .. 16 times the voice, under 2^31 an increment */
+        float rs = fm_minf(fm_exp2f(4.0f * wa), 2147483648.0f / (k * rmax * 1.01f));
+        e->wp[0] = (uint32_t)(int32_t)(rs * 256.0f);   /* (Q8: the slave's phase from the master's) */
+        speed = rs;
+        break;
+    }
+    case WBEND: {
+        float b1 = fm_minf(2.0f * wa, 1.0f), b2 = fm_maxf(2.0f * wa - 1.0f, 0.0f);
+        e->wp[0] = (uint32_t)(int32_t)(b1 * 32768.0f);
+        e->wp[1] = (uint32_t)(int32_t)(b2 * 32768.0f);
+        speed = fm_minf((1.0f + b1) * (1.0f + b2), 2.0f);
+        break;
+    }
+    case WPWM: {                         /* w 1 .. 0.1 (under 1: W under 2^32) */
+        float pw = fm_minf(1.0f - 0.9f * wa, 0.99999f);
+        e->wp[0] = (uint32_t)(int32_t)(pw * 2147483648.0f) << 1;
+        e->wp[1] = (uint32_t)(int32_t)(65536.0f / pw);
+        speed = 1.0f / pw;
+        break;
+    }
+    case WMIRROR: {                      /* p 1 .. 0.5 (at most 255/256: s under 2^24) */
+        float pm = fm_minf(1.0f - 0.5f * wa, 255.0f / 256.0f);
+        e->wp[0] = (uint32_t)(int32_t)(pm * 2147483648.0f) << 1;
+        e->wp[1] = (uint32_t)(int32_t)(65536.0f * pm / (1.0f - pm));
+        e->wp[2] = (uint32_t)(int32_t)(wa * 1073741824.0f);   /* (a quarter at full) */
+        speed = fm_minf(pm / (1.0f - pm), 4.0f);
+        break;
+    }
+    case WQUANT: {                       /* 4096 steps .. 2 */
+        uint32_t nq = (uint32_t)(int32_t)(fm_exp2f(12.0f - 11.0f * wa) + 0.5f);
+        if (nq < 2u) nq = 2u;
+        e->wp[0] = nq;
+        e->wp[1] = 0xFFFFFFFFu / nq;
+        break;
+    }
+    case WPD: {                          /* w 0.5 .. 0.05 */
+        float pw = 0.5f - 0.45f * wa;
+        e->wp[0] = (uint32_t)(int32_t)(pw * 2147483648.0f) << 1;
+        e->wp[1] = (uint32_t)(int32_t)(32768.0f / pw);
+        e->wp[2] = (uint32_t)(int32_t)(32768.0f / (1.0f - pw));
+        e->wp[3] = (uint32_t)(int32_t)(wa * 1073741824.0f);   /* (a quarter at full) */
+        speed = 0.5f / pw;               /* (the fast half's, the jump in it: brighter, as a CZ's sweep) */
+        break;
+    }
+    case WFM:                            /* up to a cycle's swing of phase at the modulator's peak (6.3 radians), the
+                                          * table for the fastest the swing drives the voice (a sine's: 1 + 2 pi d mr) */
+        e->wp[0] = (uint32_t)(int32_t)(wa * wa * (4294967296.0f / 32767.0f));
+        speed = fm_minf(1.0f + 6.2831853f * wa * wa * mr, 8.0f);
+        break;
+    case WRM:                            /* (the product's harmonics reach the sum of both's) */
+        e->wp[0] = (uint32_t)(int32_t)(wa * 32768.0f);
+        speed = 2.0f;
+        break;
+    default: break;
+    }
+    L = level_for(hz * rmax * speed);
     G = go * 0.5f * tsc[w][L] * TAB_ONE * 32768.0f;
     e->t = tab[w][L];
     e->sh = 32u - TBITS[L];
@@ -639,6 +766,7 @@ typedef struct {
     float bp, ra, rb, half_hz, sub_div;                      /* B PITCH; the beat; the sub's octave */
     float lc, key, kt, skt;                                  /* CUTOFF (log2 Hz), KEY, RES as k and 1/Q */
     float bendf, tune_st;                                    /* BEND (semitones), TUNE (cents to semitones) */
+    float wa[2];                                             /* each oscillator's WARP AMOUNT, 0..1 */
     float pk;                                                /* (out: the block's peak) */
     float gdx[G_N], gfade[G_N];                              /* each shape's step (SHP_T1 units); FADE's step */
     uint32_t dm;                                             /* the destinations the matrix moves */
@@ -748,24 +876,29 @@ static float dout[2][NST_MAX * 8u];      /* each channel after the chain, 44.1 k
 static uint32_t one_bus;                 /* the second core's half of the voices is empty: its buses go unused */
 
 static struct {                          /* each oscillator's last step: its inputs, and where its results went */
-    float hz, go, dk, wk;
-    uint32_t key, w, ok;
+    float hz, go, dk, wk, wa, mr;
+    uint32_t key, w, wmode, ok, wprev;
     const ostep_t *last;
 } oc[2];
 
 /* the step's oscillator: as the last step's when nothing it comes from has changed (copied, for its voices) */
 static inline __attribute__((always_inline)) void osc_step_c(uint32_t o, float hz, float go, float dk, float wk,
-                                                             ostep_t *e)
+                                                             float wa, float mr, ostep_t *e)
 {
     const osc_t *q = &osc[o];
-    uint32_t v, w = P.wave[o];
-    if (oc[o].ok && hz == oc[o].hz && go == oc[o].go && dk == oc[o].dk && wk == oc[o].wk && q->key == oc[o].key &&
-        w == oc[o].w) {
+    uint32_t v, w = P.wave[o], wmode = P.warp[o];
+    if (oc[o].ok && hz == oc[o].hz && go == oc[o].go && dk == oc[o].dk && wk == oc[o].wk && wa == oc[o].wa &&
+        mr == oc[o].mr && q->key == oc[o].key && w == oc[o].w && wmode == oc[o].wmode) {
         const ostep_t *s = oc[o].last;
         if (s != e) {
             e->t = s->t;
             e->sh = s->sh;
             e->on = s->on;
+            e->wm = s->wm;
+            e->wp[0] = s->wp[0];
+            e->wp[1] = s->wp[1];
+            e->wp[2] = s->wp[2];
+            e->wp[3] = s->wp[3];
             for (v = 0; v < q->n; v++) {
                 e->inc[v] = s->inc[v];
                 e->ql[v] = s->ql[v];
@@ -773,15 +906,20 @@ static inline __attribute__((always_inline)) void osc_step_c(uint32_t o, float h
             }
         }
     } else {
-        osc_step(o, hz, go, dk, wk, e);
+        osc_step(o, hz, go, dk, wk, wa, mr, e);
+        oc[o].mr = mr;
         oc[o].hz = hz;
         oc[o].go = go;
         oc[o].dk = dk;
         oc[o].wk = wk;
+        oc[o].wa = wa;
         oc[o].key = q->key;
         oc[o].w = w;
+        oc[o].wmode = wmode;
         oc[o].ok = 1u;
     }
+    e->wnew = e->wm == WSYNC && oc[o].wprev != WSYNC;   /* (the slave starts where the voice is) */
+    oc[o].wprev = e->wm;
     oc[o].last = e;
 }
 
@@ -795,7 +933,7 @@ PLAT_RAM_CODE __attribute__((flatten)) static void ctl_pass(uint32_t n)
         float note, f0, fa, fb, fs, bhz, m[D_N];
         float ra = K.ra, rb = K.rb, hh = K.half_hz, ga = K.ga, gb = K.gb, subg = K.subg, noiseg = K.noiseg;
         float drive = K.drive, dcomp = K.dcomp, kt = K.kt, skt = K.skt, lmod = 0.0f, wk = -1.0f, gl1, gr1;
-        float dk[2] = {-1.0f, -1.0f};
+        float dk[2] = {-1.0f, -1.0f}, wa[2] = {K.wa[0], K.wa[1]};
         uint32_t dm = K.dm, sl0;
         if (glide_on) note_cur += (note_tgt - note_cur) * K.gk; else note_cur = note_tgt;
         note = note_cur + bend_st * K.bendf + K.tune_st;
@@ -822,6 +960,10 @@ PLAT_RAM_CODE __attribute__((flatten)) static void ctl_pass(uint32_t n)
                 dk[1] = fm_clampf((float)P.detune[1] * 0.01f + m[D_DETUNE], 0.0f, 1.0f);
             }
             if (dm & DM(D_WIDTH)) wk = fm_clampf((float)P.width * 0.01f + m[D_WIDTH], 0.0f, 1.0f);
+            if (dm & (DM(D_WARP) | DM(D_WARP_A) | DM(D_WARP_B))) {   /* WARP moves both, WARP A and B their own */
+                wa[0] = fm_clampf(wa[0] + m[D_WARP] + m[D_WARP_A], 0.0f, 1.0f);
+                wa[1] = fm_clampf(wa[1] + m[D_WARP] + m[D_WARP_B], 0.0f, 1.0f);
+            }
             if (dm & DM(D_MIX)) {
                 float mb = fm_clampf((float)P.mix * 0.01f + m[D_MIX], 0.0f, 1.0f) * (FM_PI * 0.5f);
                 ga = fm_cosf(mb);
@@ -867,8 +1009,8 @@ PLAT_RAM_CODE __attribute__((flatten)) static void ctl_pass(uint32_t n)
             gl1 *= fm_cosf(a) * 1.41421356f;
             gr1 *= fm_sinf(a) * 1.41421356f;
         }
-        osc_step_c(0, fa, ga, dk[0], wk, &ost[sbk][0]);
-        osc_step_c(1, fb, gb, dk[1], wk, &ost[sbk][1]);
+        osc_step_c(0, fa, ga, dk[0], wk, wa[0], P.warp[0] == WP_FM && wa[0] > 0.0f ? fb / fa : 1.0f, &ost[sbk][0]);
+        osc_step_c(1, fb, gb, dk[1], wk, wa[1], P.warp[1] == WP_FM && wa[1] > 0.0f ? fa / fb : 1.0f, &ost[sbk][1]);
         filter_step(note, K.ftype, K.lc, K.key, kt, skt, lmod, e->c);
         if (!cc.sok || fs != cc.sfs || K.sub_div != cc.sdiv || K.sub_tri != cc.stri) {
             cc.sfs = fs;
@@ -917,6 +1059,116 @@ PLAT_RAM_CODE __attribute__((flatten)) static void ctl_pass(uint32_t n)
     }
 }
 
+/* a voice's 16 samples through its WARP, into xs, its phases moved on: e this oscillator's step, m the other's (FM
+ * and RM read the other oscillator's wave at its pitch, from a copy of its voice mv kept beside this voice: the same
+ * on either core, with any number of voices each) */
+static inline __attribute__((always_inline)) void warp_run(const ostep_t *e, const ostep_t *m, uint32_t mv,
+                                                           uint32_t inc, uint32_t *php, uint32_t *spp,
+                                                           uint32_t *mpp, int32_t *xs)
+{
+    const int16_t *t = e->t;
+    uint32_t j, ph = *php, sh = e->sh, fs = 32u - sh, a = e->wp[0], b = e->wp[1], c = e->wp[2], d = e->wp[3];
+    switch (e->wm) {
+    case WSYNC: {                        /* the slave at a/256 times the voice, begun again at each of its cycles */
+        uint32_t sp = e->wnew ? (ph >> 8) * a : *spp, si = (inc >> 8) * a;
+        for (j = 0; j < 16u; j++) {
+            ph += inc;
+            sp += si;
+            if (ph < inc) sp = (ph >> 8) * a;   /* (the voice's cycle begins: the slave's too, where it would be) */
+            xs[j] = osc_pt(t, sh, fs, sp);
+        }
+        *spp = sp;
+        break;
+    }
+    case WBEND:
+        for (j = 0; j < 16u; j++) {
+            ph += inc;
+            xs[j] = osc_pt(t, sh, fs, warp_bend(ph, a, b));
+        }
+        break;
+    case WPWM:
+        for (j = 0; j < 16u; j++) {
+            ph += inc;
+            xs[j] = osc_pt(t, sh, fs, warp_pwm(ph, a, b));
+        }
+        break;
+    case WMIRROR:
+        for (j = 0; j < 16u; j++) {
+            ph += inc;
+            xs[j] = osc_pt(t, sh, fs, warp_mirror(ph, a, b, c));
+        }
+        break;
+    case WQUANT:
+        for (j = 0; j < 16u; j++) {
+            ph += inc;
+            xs[j] = osc_pt(t, sh, fs, warp_quant(ph, a, b));
+        }
+        break;
+    case WPD:
+        for (j = 0; j < 16u; j++) {
+            ph += inc;
+            xs[j] = osc_pt(t, sh, fs, warp_pd(ph, a, b, c, d));
+        }
+        break;
+    case WFM: {                          /* the other's wave moves this one's phase (a: the swing at its peak) */
+        const int16_t *mt = m->t;
+        uint32_t mp = *mpp, mi = m->inc[mv], msh = m->sh, mfs = 32u - msh;
+        for (j = 0; j < 16u; j++) {
+            ph += inc;
+            mp += mi;
+            xs[j] = osc_pt(t, sh, fs, ph + (uint32_t)osc_pt(mt, msh, mfs, mp) * a);
+        }
+        *mpp = mp;
+        break;
+    }
+    case WRM: {                          /* times the other's wave, by a (Q15) */
+        const int16_t *mt = m->t;
+        uint32_t mp = *mpp, mi = m->inc[mv], msh = m->sh, mfs = 32u - msh;
+        for (j = 0; j < 16u; j++) {
+            int32_t x, y;
+            ph += inc;
+            mp += mi;
+            x = osc_pt(t, sh, fs, ph);
+            y = osc_pt(mt, msh, mfs, mp);
+            xs[j] = x + (((((x * y) >> 15) - x) * (int32_t)a) >> 15);
+        }
+        *mpp = mp;
+        break;
+    }
+    default:
+        for (j = 0; j < 16u; j++) {
+            ph += inc;
+            xs[j] = osc_pt(t, sh, fs, ph);
+        }
+        break;
+    }
+    *php = ph;
+}
+
+/* one cycle of oscillator o's wave as its WARP bends it now, for the screen: the table the OSC page draws (160 Hz),
+ * AMOUNT with the matrix's last move, and for FM and RM the other oscillator's wave at B PITCH's ratio. n points (a
+ * power of 2, at least 16), the same integer warps as the render, one voice */
+void dsp_warp_view(uint32_t o, int16_t *w, uint32_t n)
+{
+    static ostep_t e, m;                 /* (static: two of them are too big for the stack the UI runs on) */
+    uint32_t i, j, ph, sp = 0, mp = 0, inc = 0xFFFFFFFFu / n + 1u;
+    int32_t xs[16];
+    float wa, ratio = fm_exp2f((float)P.bpitch / 12.0f);
+    o &= 1u;
+    wa = fm_clampf((float)P.wamt[o] * 0.01f + dv.mod[D_WARP] + dv.mod[o ? D_WARP_B : D_WARP_A], 0.0f, 1.0f);
+    osc_step(o, 160.0f, 1.0f, -1.0f, -1.0f, wa, o ? 1.0f / ratio : ratio, &e);
+    osc_step(o ^ 1u, 160.0f * (o ? 1.0f / ratio : ratio), 1.0f, -1.0f, -1.0f, 0.0f, 1.0f, &m);
+    e.inc[0] = inc;                      /* (one cycle in n points, whatever the level's pitch) */
+    m.inc[0] = (uint32_t)(int32_t)((float)inc * (o ? 1.0f / ratio : ratio));
+    e.wnew = 1u;
+    ph = 0u - inc;                       /* (the first point at the cycle's start) */
+    for (i = 0; i + 16u <= n; i += 16u) {
+        warp_run(&e, &m, 0u, inc, &ph, &sp, &mp, xs);
+        e.wnew = 0u;
+        for (j = 0; j < 16u; j++) w[i + j] = (int16_t)(xs[j] > 32767 ? 32767 : xs[j] < -32768 ? -32768 : xs[j]);
+    }
+}
+
 /* the first voice of oscillator o the second core takes: the upper half, rounded down (n: none of one) */
 #define UPPER(o) ((osc[o].n + 1u) / 2u)
 
@@ -931,9 +1183,9 @@ PLAT_RAM_CODE __attribute__((flatten)) static void osc_pass(uint32_t c)
         for (j = 0; j < ns * 16u; j++) br[j] = 0;
     for (o = 0; o < 2u; o++) {
         osc_t *q = &osc[o];
-        uint32_t v0 = c ? UPPER(o) : 0u, v1 = c ? q->n : UPPER(o);
+        uint32_t v0 = c ? UPPER(o) : 0u, v1 = c ? q->n : UPPER(o), no = osc[o ^ 1u].n;
         for (v = v0; v < v1; v++) {
-            uint32_t ph = q->ph[v];
+            uint32_t ph = q->ph[v], sp = q->sph[v], mp = q->mph[v], mv = v % (no ? no : 1u);
             for (sb = 0; sb < ns; sb++) {
                 const ostep_t *e = &ost[sb][o];
                 const int16_t *t = e->t;
@@ -941,6 +1193,18 @@ PLAT_RAM_CODE __attribute__((flatten)) static void osc_pass(uint32_t c)
                 int32_t gl = e->ql[v], gr = e->qr[v], x, *pl = bl + sb * 16u, *pr = br + sb * 16u;
                 if (!e->on) {           /* silent (A-B at the other end): the phase still moves on */
                     ph += inc * 16u;
+                    continue;
+                }
+                if (e->wm) {            /* WARP: the voice's samples, then into the buses */
+                    int32_t xs[16];
+                    warp_run(e, &ost[sb][o ^ 1u], mv, inc, &ph, &sp, &mp, xs);
+                    if (mono)
+                        for (j = 0; j < 16u; j++) pl[j] += (xs[j] * gl) >> 8;
+                    else
+                        for (j = 0; j < 16u; j++) {
+                            pl[j] += (xs[j] * gl) >> 8;
+                            pr[j] += (xs[j] * gr) >> 8;
+                        }
                     continue;
                 }
                 if (mono)
@@ -965,6 +1229,8 @@ PLAT_RAM_CODE __attribute__((flatten)) static void osc_pass(uint32_t c)
                     }
             }
             q->ph[v] = ph;
+            q->sph[v] = sp;
+            q->mph[v] = mp;
         }
     }
 }
@@ -1142,7 +1408,7 @@ static void passes(float *l, float *r, uint32_t n)
     int on2 = 0;
 #if FM1B_CPU2
     static float wait_avg;
-    uint32_t keep[2][DSP_NUNI], o, v, j, t0, waited = 0;
+    uint32_t keep[2][3][DSP_NUNI], o, v, j, t0, waited = 0;
     lad_t lk;
     svf_t sk;
     float hk[HB_H];
@@ -1153,7 +1419,11 @@ static void passes(float *l, float *r, uint32_t n)
 #if FM1B_CPU2
     if (cores2 && plat_cpu2_on() && !one_bus) {
         for (o = 0; o < 2u; o++)
-            for (v = UPPER(o); v < osc[o].n; v++) keep[o][v] = osc[o].ph[v];
+            for (v = UPPER(o); v < osc[o].n; v++) {
+                keep[o][0][v] = osc[o].ph[v];
+                keep[o][1][v] = osc[o].sph[v];
+                keep[o][2][v] = osc[o].mph[v];
+            }
         on2 = plat_cpu2_run(osc_pass, 1u);
     }
 #endif
@@ -1164,7 +1434,11 @@ static void passes(float *l, float *r, uint32_t n)
         t0 = plat_ticks24();
         if (plat_cpu2_wait() != 0) {     /* dropped: its voices' phases as they were */
             for (o = 0; o < 2u; o++)
-                for (v = UPPER(o); v < osc[o].n; v++) osc[o].ph[v] = keep[o][v];
+                for (v = UPPER(o); v < osc[o].n; v++) {
+                    osc[o].ph[v] = keep[o][0][v];
+                    osc[o].sph[v] = keep[o][1][v];
+                    osc[o].mph[v] = keep[o][2][v];
+                }
             on2 = 0;
         }
         waited += plat_ticks24() - t0;
@@ -1316,6 +1590,8 @@ static void block_settings(void)
     K.fixed = P.beat_mode == BM_FIXED;
     K.sub_div = (P.sub_wave == SUB_SINE2 || P.sub_wave == SUB_TRI2) ? 0.25f : 0.5f;
     K.bendf = (float)P.bend;
+    K.wa[0] = (float)P.wamt[0] * 0.01f;
+    K.wa[1] = (float)P.wamt[1] * 0.01f;
     if (K.fixed) {                       /* hertz: the same beat on every note */
         K.half_hz = dsp_beat_fixed_hz(P.beat) * 0.5f;
         K.ra = 1.0f;

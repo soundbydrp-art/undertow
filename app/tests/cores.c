@@ -136,6 +136,26 @@ int main(int argc, char **argv)
     blocks(40);
     dsp_note_off(38);
     blocks(30);
+    /* WARP: every kind, on 7 and 4 voices (FM and RM read the other's voice v mod its count, either core), moved by
+     * LFO 1 through WARP and ENV 1 through WARP B; SYNC's slaves, FM and RM's copies kept or put back like the phases */
+    P.voices[0] = 7;
+    P.voices[1] = 4;
+    P.width = 60;
+    P.mod[D_WARP][SRC_LFO1] = 40;
+    P.mod[D_WARP_B][SRC_ENV1] = 30;
+    {
+        uint32_t k;
+        for (k = 0; k < WP_N; k++) {
+            P.warp[0] = (uint8_t)k;
+            P.warp[1] = (uint8_t)((k + 3u) % WP_N);
+            P.wamt[0] = (uint8_t)(20u + 10u * k);
+            P.wamt[1] = (uint8_t)(70u - 5u * k);
+            dsp_note_on(40 + (int32_t)k, 100);
+            blocks(25);
+            dsp_note_off(40 + (int32_t)k);
+            blocks(5);
+        }
+    }
     printf("%016llx\n", (unsigned long long)h);
     return 0;
 }

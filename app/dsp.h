@@ -13,6 +13,8 @@
 #define DSP_SCOPE 4096u                  /* the output's last samples, for the scope */
 
 enum { W_SAW, W_SQUARE, W_TRI, W_SINE, W_PULSE, W_N };
+/* WARP: how each voice's cycle is bent before it sounds, by AMOUNT (0: not at all) */
+enum { WP_SYNC, WP_BEND, WP_PWM, WP_MIRROR, WP_QUANT, WP_PD, WP_FM, WP_RM, WP_N };
 enum { F_LP24, F_LP12, F_BP, F_HP, F_N };
 enum { SUB_SINE1, SUB_SINE2, SUB_TRI1, SUB_TRI2, SUB_N };   /* a sine or triangle, one or two octaves down */
 enum { PH_FREE, PH_RESET, PH_RANDOM, PH_N };
@@ -32,7 +34,7 @@ typedef struct {
     uint8_t ftype, cutoff, res, morph, key;   /* F_*, CUTOFF, RES, MORPH (later), KEY */
     uint8_t a, d, s, r, curve;           /* AMP: ATTACK, DECAY, SUSTAIN, RELEASE, EC_* */
     uint8_t mode, glide, bend, phase, velo, level;   /* VM_*, GLIDE, BEND (semitones 0..24), PH_*, VELOCITY, LEVEL */
-    uint8_t rsv[4];
+    uint8_t warp[2], wamt[2];            /* each oscillator's WARP (WP_*) and AMOUNT (0 in 0.1's and 0.2's patches) */
     /* (0.1's patch ends here: PATCH_V1 bytes) the movement (mod.h) */
     shape_t g[G_N];                      /* ENV 1, ENV 2, LFO 1, LFO 2: their shapes and timing */
     int8_t mod[D_N][SRC_N];              /* how far each source moves each destination, -100 .. 100 */
@@ -88,6 +90,9 @@ void dsp_cores(int two);                 /* 1: the second core takes the lower h
 const int16_t *dsp_table(uint32_t wave, float hz, uint32_t *len, float *scale);   /* the table a wave plays at hz:
                                                                                 * len + 1 points; times scale, the wave */
 float dsp_filter_mag(float hz);          /* the filter's gain at hz, at the cutoff the voice has now */
+void dsp_warp_view(uint32_t o, int16_t *w, uint32_t n);   /* one cycle of oscillator o's wave as its WARP bends it
+                                                           * now (AMOUNT and the matrix's move): n points, a power
+                                                           * of 2, on the scale of dsp_table's points */
 float dsp_beat_cents(uint32_t beat);
 float dsp_beat_fixed_hz(uint32_t beat);
 float dsp_cutoff_law(uint32_t cutoff);   /* Hz */

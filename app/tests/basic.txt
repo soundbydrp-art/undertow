@@ -112,6 +112,34 @@ expect patch 0
 expect cutoff 44
 expect ftype 0
 expect dirty 0
+# WARP and AMOUNT on OSC A (K1 and K2): ORIGIN's are SYNC at 0; FM picked and turned up sounds at once; RM is last;
+# both back as they were, the patch as saved
+tap EDIT
+wait 30
+expect page 2
+expect warp_a 0
+expect wamt_a 0
+turn K1 6 200
+wait 30
+expect warp_a 6
+turn K2 5 200
+wait 30
+expect wamt_a 5
+expect dirty 1
+key 7 down 100
+wait 400
+expect peak >100
+key 7 up
+wait 400
+turn K1 4 200
+wait 30
+expect warp_a 7
+turn K1 -9 200
+turn K2 -5 200
+wait 30
+expect warp_a 0
+expect wamt_a 0
+expect dirty 0
 # SAVE keeps an edit across a restart
 tap HOME
 wait 30
