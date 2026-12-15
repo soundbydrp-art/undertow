@@ -1,12 +1,12 @@
 # UNDERTOW manual
 
 UNDERTOW turns the M-VAVE FM-1 into a mono Reese bass synth. Two oscillators, each a stack of up to eight unison
-voices, beat against each other; a sub and noise join them, a SOFT shaper and a filter shape them, and the AMP
+voices, beat against each other; a sub and noise join them, a shaper and a filter shape them, and the AMP
 envelope plays them. Two envelopes and two LFOs that you draw yourself move it all, through a mod matrix on the black
 keys. Every page draws what it controls, so you can see the beat, the filter and the shapes move as you play.
 
-This is the second build, **0.2 (phase 2: movement)**. The other shapers and filters, the warps, the effects,
-samples and PRINT come in the next builds; their knobs show a dash until then.
+This is **0.2.7**, part way through phase 3 (filth): the warps and the shapers are in. NOTCH, COMB and FORMANT, the
+effects, samples and PRINT come in the next builds; their knobs show a dash until then.
 
 ![PERFORM: ORIGIN's wave locked to the note, the beat ring at the top right, BEAT, DRIVE, CUTOFF and RES below](img/perform.png "PERFORM")
 
@@ -29,11 +29,11 @@ One rule runs the panel: **SELECT** picks the page, **ALGORITHM** picks the kind
 | Control | What it does |
 | --- | --- |
 | SELECT | Steps through every page in turn |
-| ALGORITHM | The page's kind: the filter type, the wave, the sub, the curve, a stock shape, the timing's mode, the destination |
+| ALGORITHM | The page's kind: the shaper, the filter type, the wave, the sub, the curve, a stock shape, the timing's mode, the destination |
 | PRESETS | The next or previous patch (unsaved changes to the patch you leave are dropped) |
 | K1–K4 | The four values in the footer. Turn slowly for single steps, quickly to move further |
 | HOME | PERFORM, then FILTER |
-| EDIT | OSC A, then OSC B, TUNE and MIX |
+| EDIT | OSC A, then OSC B, TUNE, MIX and SHAPER |
 | ENV | AMP, then ENV 1 SHAPE, ENV 1 TIMING, ENV 2 SHAPE and ENV 2 TIMING |
 | LFO | LFO 1 SHAPE, then LFO 1 TIMING, LFO 2 SHAPE and LFO 2 TIMING |
 | SEL | MOD, then MOD 2 |
@@ -69,10 +69,10 @@ top right turns once per beat, with the beat's rate in hertz beside it.
 
 | ALGORITHM | K1 | K2 | K3 | K4 |
 | --- | --- | --- | --- | --- |
-| Shaper (SOFT for now) | BEAT | DRIVE | CUTOFF | RES |
+| The shaper: SOFT, HARD, FOLD, TRIFOLD, CHEBY, RECT, ASYM or CRUSH | BEAT | DRIVE | CUTOFF | RES |
 
-**BEAT** is the Reese: it detunes B against A. **DRIVE** pushes the oscillators into the SOFT shaper (tanh), a
-warm saturation; at 0 the shaper is off.
+**BEAT** is the Reese: it detunes B against A. **DRIVE** pushes the oscillators into the shaper, whose curve
+ALGORITHM picks here as on the SHAPER page; at 0 the shaper is off.
 
 ### FILTER (HOME, again)
 
@@ -153,6 +153,43 @@ stereo.
 **A - B** crossfades the oscillators (0 all A, 100 all B, 50 both at once). **SUB** is a clean sine or triangle
 under the note; **NOISE** adds white noise for air and grit. **SUB PATH CLEAN** sends the sub past the shaper and
 filter, so the low end stays clean however filthy the rest gets; **THRU** sends it through with A and B.
+
+### SHAPER (EDIT, fifth press)
+
+![SHAPER: TECHSTEP's SOFT curve, with the sound riding it](img/shaper.png "SHAPER")
+
+The shaper bends the sound through a curve. The page draws it: the sound going in across, coming out up, and the
+dotted line it would follow untouched. The part of the curve the sound swings over is lit, and two dots mark where
+it reaches either way, moving as A and B beat.
+
+| ALGORITHM | K1 | K2 | K3 | K4 |
+| --- | --- | --- | --- | --- |
+| SOFT, HARD, FOLD, TRIFOLD, CHEBY, RECT, ASYM or CRUSH | DRIVE | SHAPE | MIX | PLACE |
+
+**DRIVE** pushes the sound into the curve; at 0 the shaper is off. **SHAPE** changes the curve's form, a different
+thing for each:
+
+| ALGORITHM | What it does | SHAPE |
+| --- | --- | --- |
+| SOFT | Warm saturation (tanh): odd harmonics, rounding into a square as DRIVE rises | Offset: pushes the curve off centre, for even harmonics |
+| HARD | Clips flat at a level: buzzy, squaring the wave off | Offset, as SOFT |
+| FOLD | A sine wavefolder: past the top, the wave folds back down, again and again as DRIVE rises. The classic growl | Offset: moves where the folds fall, from odd harmonics to even |
+| TRIFOLD | The same with straight lines: brighter and more metallic | Offset, as FOLD |
+| CHEBY | A Chebyshev polynomial: on a sine at DRIVE 0 it gives exactly one harmonic; more DRIVE pushes it into its flat ends | The harmonic, H2 to H7, gliding between them |
+| RECT | Folds the bottom half of the wave up: hollow and hard, an octave up on a sine | How much of the bottom half |
+| ASYM | Bends one half of the wave more than the other, then saturates: even harmonics, diode-like grit | How far it bends |
+| CRUSH | Fewer bits: DRIVE shows them, from 12 down to 2 | A lower sample rate, from OFF down to about 500 Hz: digital filth |
+
+**MIX** blends the shaped sound with the dry one: at 100 % you hear only the shaped one. **PLACE** puts the shaper
+**PRE**, before the filter (the filter then smooths what the curve adds), or **POST**, after it (the filter's
+resonance goes into the curve too: rawer and louder).
+
+![SHAPER: ORIGIN through FOLD at DRIVE 40, SHAPE 25](img/shaper-fold.png "SHAPER, FOLD")
+
+The shaper runs at twice the output's sample rate, and the curves that fold or clip hardest (HARD, FOLD, TRIFOLD,
+CHEBY) are smoothed between samples, so high notes and high DRIVE stay clean. CRUSH's steps are rough on purpose. Where
+a curve leaves the wave off centre (an offset, RECT, ASYM, CHEBY's even harmonics, CRUSH), the shaper takes that
+out again after it.
 
 ### AMP (ENV)
 
@@ -324,7 +361,7 @@ they move. Hold **SEL** and press a black key on any page to go straight there.
 
 | Key | Destination | Key | Destination |
 | --- | --- | --- | --- |
-| F#3 | PITCH | G#4 | SHAPE (later) |
+| F#3 | PITCH | G#4 | SHAPE |
 | G#3 | BEAT | A#4 | CUTOFF |
 | A#3 | DETUNE | C#5 | RES |
 | C#4 | WARP | D#5 | MORPH (later) |
@@ -339,15 +376,15 @@ Every destination, with what +100 does:
 | OSCILLATORS | BEAT, DETUNE, WIDTH | The knob's whole range |
 | OSCILLATORS | WARP, WARP A, WARP B | AMOUNT's whole range: both oscillators, A or B |
 | MIX | A - B, SUB, NOISE | The knob's whole range |
-| SHAPER | DRIVE | The knob's whole range |
+| SHAPER | DRIVE, SHAPE, SHAPER MIX | The knob's whole range |
 | FILTER | CUTOFF | Up ten octaves |
 | FILTER | RES | The knob's whole range |
 | OUTPUT | LEVEL | Twice as loud; −100 silent |
 | OUTPUT | PAN | Hard right; −100 hard left |
 | LFOS | LFO 1 RATE, LFO 2 RATE | Sixteen times as fast; −100 sixteen times as slow |
 
-A negative depth moves the other way. WAVE A, WAVE B, SHAPE, SHAPER MIX, MORPH, DIRT, PHASER, SQUASH and REVERB are
-in the list already and say IN A LATER BUILD; they come with the next builds.
+A negative depth moves the other way. WAVE A, WAVE B, MORPH, DIRT, PHASER, SQUASH and REVERB are in the list
+already and say IN A LATER BUILD; they come with the next builds.
 
 ![MOD 2: WOBBLE's LFO 1 RATE, with the mod wheel on it at +50](img/mod2.png "MOD 2")
 
@@ -382,8 +419,8 @@ bring back the factory version; it isn't saved until you press SAVE again, so tu
 your saved one back. SAVE also keeps the octave, the MIDI channel, BPM, PRESSURE, TUNE and the patch you're on for
 the next time you switch on.
 
-Patches you saved in 0.1 come across as they were, with no movement; a patch you never saved plays the new factory
-version.
+Patches you saved in 0.1 come across as they were, with no movement, and patches saved in 0.2 to 0.2.6 with the
+shaper as it was (SHAPE 0, MIX 100 %, PRE); a patch you never saved plays the new factory version.
 
 ## MIDI
 
@@ -401,8 +438,8 @@ chop, comes in a later build.
 
 ## Coming next
 
-- **Filth**: the eight warps, the eight shaping algorithms, NOTCH, COMB and FORMANT, and DIRT, PHASER, CHORUS,
-  SQUASH, EQ and REVERB, with the patches that need them.
+- **Filth**, the rest of it: NOTCH, COMB and FORMANT, and DIRT, PHASER, CHORUS, SQUASH, EQ and REVERB, with the
+  patches that need them.
 - **Samples and PRINT**: maths waves, single cycles, wavetables and samples as oscillators; PRINT for the MPC.
 
 UNDERTOW is built on fm1-base by Charles Vestal and felucca-bsp, from Felucca by Leo Kuroshita, Hügelton

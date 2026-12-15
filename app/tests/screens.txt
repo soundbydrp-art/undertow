@@ -124,3 +124,27 @@ wait 1400
 shot osc-a-warp.png
 key 7 up
 wait 300
+# SHAPER: TECHSTEP's SOFT at DRIVE 55 with a note held, the sound riding the curve; then ORIGIN through FOLD
+turn PRESET 5 200
+wait 50
+tap EDIT
+tap EDIT
+tap EDIT
+tap EDIT
+wait 50
+key 7 down 110
+wait 1400
+shot shaper.png
+key 7 up
+wait 300
+turn PRESET -5 200
+wait 50
+turn ALGO 2
+turn K1 40 100
+turn K2 25 100
+wait 30
+key 7 down 110
+wait 1700
+shot shaper-fold.png
+key 7 up
+wait 300

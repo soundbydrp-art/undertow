@@ -76,3 +76,17 @@ PD	phase distortion
 QUANT	quantise
 FM	F M
 RM	ring mod
+TRIFOLD	triangle fold
+CHEBY	Chebyshev
+RECT	rectify
+ASYM	asymmetric
+BIT	bits
+PRE	before the filter
+POST	after the filter
+SHAPER MIX	shaper mix
+H2	harmonic 2
+H3	harmonic 3
+H4	harmonic 4
+H5	harmonic 5
+H6	harmonic 6
+H7	harmonic 7

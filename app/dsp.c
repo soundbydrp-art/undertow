@@ -420,9 +420,12 @@ static inline __attribute__((always_inline)) float svf_tick(svf_t *f, const floa
  *   ASYM     tanh(g (x + s x^2 / R)) k            bent, then SOFT's curve: even harmonics
  *   CRUSH    q round(x / q), held at SHAPE's rate  q from 12 bits (DRIVE 0) to 2 (DRIVE 100); SHAPE 0 not held
  * Each takes x = 0 to 0 (silence stays silent). Then SHAPER MIX (the shaped against the dry) and, where the curve can
- * leave DC (an offset, a rectifier, an even polynomial, a crusher), a one-pole high-pass at 5 Hz */
+ * leave DC (an offset, a rectifier, an even polynomial, a crusher), a two-pole high-pass at 10 Hz (DC_S) */
 #define SH_R 0.5f
-#define DC_R 0.99964387f                 /* the DC filters' pole: (1 - 2 pi 5 / 88200), 5 Hz */
+#define DC_R 0.99964387f                 /* the warps' DC filter's pole: (1 - 2 pi 5 / 88200), 5 Hz */
+#define DC_S 0.99928763f                 /* the shaper's: two poles at 10 Hz (1 - 2 pi 10 / 88200), so that DC that
+                                          * moves (an LFO on DRIVE through RECT) goes too: 5.7 Hz down 12 dB, 43.7 Hz
+                                          * (F1) 0.4 */
 #define SHF_A 33554432.0f                /* FOLD's and TRIFOLD's phase: a quarter cycle is 2^25, then << 5 */
 #define SH_VM 62.0f                      /* (so |v| stays under 64 quarter cycles: 2^31 in that phase) */
 #define SH_EPS 1e-3f                     /* ADAA: a step in v smaller than this takes the curve at the middle */
@@ -435,7 +438,7 @@ typedef struct {
 } shp_t;
 typedef struct {                         /* a channel's: the DC filter after it, CRUSH's held sample and its rate's
                                           * phase; the block's peak in (the screen's) */
-    float x1, y1, h, pk;
+    float x1, y1, z1, h, pk;
     float v1, f1;                        /* ADAA: the last sample's v and the curve's integral there */
     uint32_t acc, dcon, aalg;            /* (aalg: the algorithm v1 and f1 are for, 0 none) */
 } shs_t;
@@ -642,7 +645,8 @@ static inline __attribute__((always_inline)) void shape_run(float *x, const shp_
     }
     u.u = m;
     if (u.f > st->pk) st->pk = u.f;
-    if (s->alg != 1u + SH_HARD && s->alg != 1u + SH_FOLD && s->alg != 1u + SH_TRIFOLD && s->alg != 1u + SH_CHEBY)
+    if (s->alg != 1u + SH_HARD && s->alg != 1u + SH_FOLD && s->alg != 1u + SH_TRIFOLD && s->alg != 1u + SH_CHEBY &&
+        s->alg != 1u + SH_CRUSH)
         st->aalg = 0u;
     if (!s->alg) return;
     if (w < 1.0f)
@@ -675,6 +679,10 @@ static inline __attribute__((always_inline)) void shape_run(float *x, const shp_
     case 1u + SH_CRUSH: {
         uint32_t acc = st->acc, inc = s->inc;
         float h = st->h;
+        if (st->aalg != s->alg) {        /* (just started: a new sample at once, not one held from before) */
+            acc = 0xFFFFFFFFu;
+            st->aalg = s->alg;
+        }
         if (!inc)
             for (j = 0; j < 16u; j++) x[j] = h = crush_q(x[j], a, k, c);
         else
@@ -692,16 +700,18 @@ static inline __attribute__((always_inline)) void shape_run(float *x, const shp_
     }
     if (w < 1.0f)
         for (j = 0; j < 16u; j++) x[j] = d[j] + (x[j] - d[j]) * w;
-    if (st->dcon) {
-        float x1 = st->x1, y1 = st->y1;
+    if (st->dcon) {                      /* (two one-poles: the second's input is the first's output) */
+        float x1 = st->x1, y1 = st->y1, z1 = st->z1;
         for (j = 0; j < 16u; j++) {
-            float yy = x[j] - x1 + DC_R * y1;
+            float yy = x[j] - x1 + DC_S * y1, zz = yy - y1 + DC_S * z1;
             x1 = x[j];
             y1 = yy;
-            x[j] = yy;
+            z1 = zz;
+            x[j] = zz;
         }
         st->x1 = x1;
         st->y1 = y1;
+        st->z1 = z1;
     }
 }
 
@@ -1606,7 +1616,7 @@ PLAT_RAM_CODE __attribute__((noinline, flatten)) static void chain_filt(uint32_t
     float *h = hb[ch] + HB_H;
     if (K.warped && !dc->on) dc->x1 = dc->y1 = 0.0f;
     dc->on = K.warped;
-    if (K.shdc && !st->dcon) st->x1 = st->y1 = 0.0f;   /* (from rest: no step as it starts) */
+    if (K.shdc && !st->dcon) st->x1 = st->y1 = st->z1 = 0.0f;   /* (from rest: no step as it starts) */
     st->dcon = K.shdc;
     st->pk = 0.0f;
     for (sb = 0; sb < ns; sb++) {
@@ -2053,6 +2063,7 @@ void dsp_render(float *l, float *r, uint32_t n)
         dcb[o].y1 = fm_flush(dcb[o].y1);
         shs[o].x1 = fm_flush(shs[o].x1);
         shs[o].y1 = fm_flush(shs[o].y1);
+        shs[o].z1 = fm_flush(shs[o].z1);
         shs[o].h = fm_flush(shs[o].h);
         for (v = 0; v < osc[o].n; v++) dv.uph[o][v] = (float)(int32_t)(osc[o].ph[v] >> 1) * (1.0f / 2147483648.0f);
     }
