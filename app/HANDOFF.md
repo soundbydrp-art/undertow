@@ -2,8 +2,8 @@
 
 Paste this into a new session to resume. Last updated 2026-12-15 (phase 3 has begun with room: the render runs in
 passes and the second core takes about half the voices and the right channel. Andy's CPU page photos (0.2.4) showed
-where ORIGIN's 19.6 % goes; 0.2.5-beta trims control, output, setup and the limiter, the same sound to the bit, and
-is ready for him to publish and read; then the warps).
+where ORIGIN's 19.6 % went; 0.2.5-beta trimmed control, output, setup and the limiter, the same sound to the bit:
+ORIGIN 16 % on one core, 15-16 % on two, SWARM 23 % on two. Next: the warps, once Andy says go).
 
 ## What it is
 Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
@@ -50,8 +50,9 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   dv.prof[DSP_PR_*]; app_render's events before and limiter after: prof_ev, prof_lim), ALL and CPU, CORES on K1.
   Andy's first "nothing was added when glo pressed" (01:18) was 0.2.3 reinstalled: the install page offered 0.2.4
   only from ~01:18. His photos (15 Dec, both at CORES 1) are under Readings.
-- 0.2.5-beta: ready, not published (main: d826ac6, the docs after). The voice cheaper on the first core, the same
-  sound to the bit (below, "How it is kept cheap (0.2.5)"); at one core the CPU page's two waiting rows read 2ND
+- 0.2.5-beta (published 15 Dec, 10:01 UTC, from 1d449d0; run 49513262381, site run 49513900238, e3fefaa):
+  undertow-0.2.5-beta.fwsc 616,816 B, sha256 7ef7e210...17051f30 (matches docs/firmware/). The voice cheaper on the
+  first core, the same sound to the bit (below, "How it is kept cheap (0.2.5)"); at one core the CPU page's two waiting rows read 2ND
   HALF, HERE; the manual's CPU section moved after SETUP's table (0.2.4 put it in the middle of SETUP's). Link:
   https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.5-beta&target=main&title=UNDERTOW+0.2.5-beta&prerelease=1
   Device build of d826ac6 (devcheck run 49511333367): image 175,744 B, .ram_text 20,520 B of 32,768 (app RAM code
@@ -192,6 +193,10 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   a channel plus ~0.4 % for moving its history every step, until 0.2.5), the ladder 39 a sample with one divide
   (~5 %), the output stage ~30 an output (0.2.4), the limiter ~150 cycles a frame (a call per sample).
   Expected on 0.2.5 (estimates): ORIGIN ~13-15 % on one core, a little less on two; SWARM ~35-37 % on one core.
+- 0.2.5 (Andy, 15 Dec, 10:06, totals only): ORIGIN 16 % on one core (0.2.4: 19.6), 15-16 % on two (0.2.3: 20);
+  SWARM 23 % on two (0.2.1: 27). ORIGIN is ~2 % above the estimate: a CPU page photo would show which row (the
+  likeliest: control's remaining per-step work, ctl_pass being 2,990 instructions; or setup's word compare and
+  flash misses). The mono half-band shared with the second core gave ~0.5 %.
 - 0.2 (12 Dec): his SWARM 38-40 % with an LFO on DETUNE and WIDTH (+1 % at the LFO's peak); WOBBLE 32 %. WOBBLE's
   share, estimated: its 6 voices ~8 %, and ~22 % for a stereo LP24 chain: WIDTH above 0 runs SOFT, the ladder and
   the half-band for both channels (ORIGIN is mono at 13 % with 2 voices; SWARM's chain, LP12, ~16 % in stereo).
@@ -262,8 +267,9 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   read-modify-writes), and for mono, the second core decimating each step while the first filters the next.
 
 ## Not done yet (next steps, in order)
-1. Andy publishes 0.2.5-beta (link above) and sends the CPU page with ORIGIN and SWARM held, at CORES 2 and 1.
-   Compare row by row with 0.2.4's (Readings); if a row didn't fall as expected, look at it before the warps.
+1. 0.2.5's totals are in (Readings). Asked Andy whether to start the warps; a CPU page photo of ORIGIN on 0.2.5
+   would show where its last ~2 % over the estimate goes (optional). Kept in reserve for when phase 3's effects need
+   room: a cheaper half-band (a polyphase IIR, ~1 % a channel, not the same bits).
 2. Still to hear from Andy: whether the SHAPE editor feels right by hand (K1's points and +, the tools), and
    whether the black-key destination set suits him.
 3. Phase 3 (FILTH): the room is built (above); Andy's 0.2.1 readings show how much it made. Then the eight warps
