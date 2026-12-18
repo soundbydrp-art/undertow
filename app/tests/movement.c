@@ -73,10 +73,22 @@ static double out_hz(int blocks)
     return ups && lastc > first ? ups * 44100.0 / (double)(lastc - first) : 0.0;
 }
 
+/* the output's level (rms of the left) over n blocks */
+static double out_rms(int blocks)
+{
+    int i, k;
+    double s2 = 0.0;
+    for (i = 0; i < blocks; i++) {
+        block();
+        for (k = 0; k < 128; k++) s2 += (double)L[k] * L[k];
+    }
+    return sqrt(s2 / (blocks * 128.0));
+}
+
 int main(void)
 {
     int i;
-    double t;
+    double t, t2;
     dsp_init();
 
     /* --- the shapes' speeds */
@@ -242,6 +254,27 @@ int main(void)
     P.shaper = SH_SOFT;
     P.drive = 0;
     P.shdry = 0;
+    /* MORPH: FORMANT on the sine at 1 kHz (a note an octave and a bit up), the vowel moved from A (its first peak
+     * 730 Hz, its second 1090: the sine, near both, comes through) to I (270 and 2290: the sine falls between and the
+     * level drops) */
+    P.ftype = F_FORMANT;
+    P.cutoff = 50;                       /* (FORMANT's vowels where they are) */
+    P.key = 0;
+    P.res = 60;
+    P.morph = 0;
+    dsp_note_off(45);
+    dsp_note_on(83, 100);                /* B5, 988 Hz */
+    for (i = 0; i < 40; i++) block();
+    t = out_rms(200);
+    P.mod[D_MORPH][SRC_ENV1] = 71;       /* (depth 71: 0.5 of MORPH's range, A to I) */
+    for (i = 0; i < 40; i++) block();
+    t2 = out_rms(200);
+    check(t2 < t * 0.5 && (dv.moved & 1u << D_MORPH), "ENV 1 -> MORPH: FORMANT from A to I, the sine drops", t2, t);
+    P.mod[D_MORPH][SRC_ENV1] = 0;
+    dsp_note_off(83);
+    dsp_note_on(45, 100);
+    P.ftype = F_LP24;
+    P.res = 0;
     P.cutoff = 50;
     P.mod[D_CUTOFF][SRC_LFO1] = 100;     /* +-10 octaves */
     P.g[G_LFO1].mode = TM_MS;

@@ -360,13 +360,27 @@ void dsp_panic(void)
 /* ------------------------------------------------------------------------------------------- filters --- */
 typedef struct { float s[4]; } lad_t;
 typedef struct { float ic1, ic2; } svf_t;
+typedef struct { uint32_t i, k; } comb_t;   /* COMB: where its open and closed tubes take their next samples */
+typedef struct { float lp[3], bp[3]; } fmt_t;   /* FORMANT: its three peaks' states */
 static lad_t lad[2];
 static svf_t svf[2];
+static comb_t comb[2];
+static fmt_t fmt[2];
 static float f_lc = 9.0f;                /* the cutoff, log2 Hz, smoothed */
+/* COMB's two delay lines, a channel's (in the pool): the open tube's period D up to COMB_DMAX samples (40 Hz at
+ * 88.2 kHz), the closed tube's D / 2; each 512 samples longer than its taps reach, so a second core's job done wrong
+ * (even twice over) writes only where nothing is read before it is written again: its index put back is enough */
+#define COMB_DMAX 2205.0f
+#define COMB_N (2208u + 512u)
+#define COMB_H (1104u + 512u)
+static float comb_buf[2][COMB_N + COMB_H] PLAT_POOL;
 /* a step's coefficients (filter_step makes them; the two channels read them, perhaps on two cores): the ladder's
- * G, G^2, G^3, G^4, 1/(1+g), 1/(1+kG^4), k, 1+k/2; the SVF's a1, a2, a3, k */
+ * G, G^2, G^3, G^4, 1/(1+g), 1/(1+kG^4), k, 1+k/2; the SVF's a1, a2, a3, k; COMB's period D, feedback g and its two
+ * tubes' levels; FORMANT's three peaks' f (2 sin(pi F / fs)), their 1/Q and their gains */
 enum { C_G, C_G2, C_G3, C_G4, C_G1I, C_INV, C_K, C_MK, C_N = 8 };
 enum { C_A1, C_A2, C_A3, C_SK };
+enum { C_CD, C_CG, C_CO, C_CC };
+enum { C_F1, C_F2, C_F3, C_FQ, C_FG1, C_FG2, C_FG3 };
 
 /* tanh, cheaply: its [5/4] Pade approximant, level from +-3.46 (within 0.1 % of tanh everywhere, -60 dB: no exp,
  * one divide). The ladder's input stage and SOFT */
@@ -393,7 +407,7 @@ static inline __attribute__((always_inline)) float ladder(lad_t *f, const float 
     return u * c[C_MK];
 }
 
-/* LP12, BP and HP: Simper's state-variable filter */
+/* LP12, BP, HP and NOTCH: Simper's state-variable filter */
 static inline __attribute__((always_inline)) float svf_tick(svf_t *f, const float *c, float x, uint32_t type)
 {
     float v3 = x - f->ic2, v1 = c[C_A1] * f->ic1 + c[C_A2] * v3, v2 = f->ic2 + c[C_A2] * f->ic1 + c[C_A3] * v3;
@@ -401,7 +415,63 @@ static inline __attribute__((always_inline)) float svf_tick(svf_t *f, const floa
     f->ic2 = 2.0f * v2 - f->ic2;
     if (type == F_LP12) return v2;
     if (type == F_BP) return c[C_SK] * v1;
+    if (type == F_NOTCH) return x - c[C_SK] * v1;
     return x - c[C_SK] * v1 - v2;
+}
+
+/* COMB over a step: two tubes tuned to the comb's period D, MORPH between them. The open one, y = x + g y[n - D],
+ * rings at every harmonic of 1/D; the closed one, half as long with its feedback turned over, y = x - g y[n - D/2],
+ * rings at the odd ones (hollow, like a clarinet: a closed tube sounds an octave below an open one as long, so this
+ * one's half the length to stay in tune). Each held at its peaks' level (1 - g); their taps read between samples
+ * (linear: a little damping, as a tube has) */
+static inline __attribute__((always_inline)) void comb_run(float *bf, comb_t *cb, const float *c, const float *x,
+                                                           float *y)
+{
+    float d = c[C_CD], h = 0.5f * d, g = c[C_CG], lo = c[C_CO], lc = c[C_CC], *bh = bf + COMB_N;
+    uint32_t d1 = (uint32_t)(int32_t)d, d2 = (uint32_t)(int32_t)h, wi = cb->i, wk = cb->k, j;
+    float f1 = d - (float)(int32_t)d1, f2 = h - (float)(int32_t)d2;
+    uint32_t p1 = wi >= d1 ? wi - d1 : wi + COMB_N - d1, p2 = wk >= d2 ? wk - d2 : wk + COMB_H - d2;
+    for (j = 0; j < 16u; j++) {
+        uint32_t q1 = p1 ? p1 - 1u : COMB_N - 1u, q2 = p2 ? p2 - 1u : COMB_H - 1u;
+        float t1 = bf[p1] + (bf[q1] - bf[p1]) * f1, t2 = bh[p2] + (bh[q2] - bh[p2]) * f2;
+        float yo = x[j] + g * t1, yc = x[j] - g * t2;
+        bf[wi] = yo;
+        bh[wk] = yc;
+        y[j] = yo * lo + yc * lc;
+        if (++wi == COMB_N) wi = 0u;
+        if (++wk == COMB_H) wk = 0u;
+        if (++p1 == COMB_N) p1 = 0u;
+        if (++p2 == COMB_H) p2 = 0u;
+    }
+    cb->i = wi;
+    cb->k = wk;
+}
+
+/* FORMANT over a step: three Chamberlin band-passes (cheap, and steady as they glide), summed */
+static inline __attribute__((always_inline)) void formant_run(fmt_t *fm, const float *c, const float *x, float *y)
+{
+    float f1 = c[C_F1], f2 = c[C_F2], f3 = c[C_F3], q = c[C_FQ], g1 = c[C_FG1], g2 = c[C_FG2], g3 = c[C_FG3];
+    float l1 = fm->lp[0], l2 = fm->lp[1], l3 = fm->lp[2], b1 = fm->bp[0], b2 = fm->bp[1], b3 = fm->bp[2], h;
+    uint32_t j;
+    for (j = 0; j < 16u; j++) {
+        float xx = x[j];
+        l1 += f1 * b1;
+        h = xx - l1 - q * b1;
+        b1 += f1 * h;
+        l2 += f2 * b2;
+        h = xx - l2 - q * b2;
+        b2 += f2 * h;
+        l3 += f3 * b3;
+        h = xx - l3 - q * b3;
+        b3 += f3 * h;
+        y[j] = g1 * b1 + g2 * b2 + g3 * b3;
+    }
+    fm->lp[0] = l1;
+    fm->lp[1] = l2;
+    fm->lp[2] = l3;
+    fm->bp[0] = b1;
+    fm->bp[1] = b2;
+    fm->bp[2] = b3;
 }
 
 /* -------------------------------------------------------------------------------------------- shaper --- */
@@ -718,6 +788,16 @@ static inline __attribute__((always_inline)) void shape_run(float *x, const shp_
 #define KEY_REF 36.0f                    /* the note KEY tracking turns on: at C2 the cutoff is as set */
 
 static float f_k, f_sk = 2.0f;           /* the ladder's feedback and the SVF's 1/Q, smoothed */
+static float f_rx, f_mo;                 /* RES's and MORPH's places, smoothed: COMB's and FORMANT's */
+#define LOG2_C2 6.0313597f               /* log2 of C2's Hz: COMB's and FORMANT's CUTOFF 50 */
+#define FMT_LEVEL 1.4433757f              /* FORMANT's make-up: 2.5 sqrt(Q / 3), as 2.5 / sqrt(3) sqrt(1/Q) times
+                                          * 1/Q's own (narrower peaks take less of the sound) */
+/* FORMANT's vowels A, E, I, O, U: their first three formants (Peterson and Barney's, a man's), log2 Hz; and the
+ * peaks' levels */
+static const float VOWEL[5][3] = {{9.511753f, 10.090112f, 11.252665f}, {9.049849f, 10.845490f, 11.276124f},
+                                  {8.076816f, 11.161132f, 11.555548f}, {9.154818f, 9.714246f, 11.234817f},
+                                  {8.228819f, 9.764872f, 11.129283f}};
+static const float FGAIN[3] = {1.0f, 0.63f, 0.32f};
 
 /* The control pass's dearest work (exp2, tan, divides: each float operation on the FM-1 waits for the last) mostly
  * gives what the step before gave: a held note, a filter that has settled. Each part keeps its last inputs and
@@ -726,29 +806,39 @@ static struct {
     float note, f0, pinc;                /* the pitch */
     float fnote, fkey, kn;               /* KEY tracking's octaves */
     float xa, hz, g, k, sk;              /* the cutoff (exp2's argument), its Hz and g; the RES the coefficients hold */
+    float rx, mo;                        /* COMB's and FORMANT's RES and MORPH */
     float c[C_N];                        /* the coefficients */
     float sfs, sdiv;                     /* the sub's pitch and octave */
     float bhz, bst;                      /* the beat and its phase's step */
     uint32_t sinc, sl0, stri;            /* the sub's increment and table level */
-    uint8_t pok, fok, gok, cok, sok, bok;   /* each part holds something (cok: 1 the ladder's, 2 the SVF's) */
+    uint8_t pok, fok, gok, cok, sok, bok;   /* each part holds something (cok: 1 the ladder's, 2 the SVF's, 3 COMB's,
+                                             * 4 FORMANT's) */
 } cc;
 
 /* lc: log2 of CUTOFF's frequency; kt, skt: RES as the ladder's feedback and the SVF's 1/Q (worked out once a block);
- * the step's coefficients into c */
+ * rx, mo: RES's and MORPH's places 0..1; the step's coefficients into c */
 static inline __attribute__((always_inline)) void filter_step(float note, uint32_t type, float lc, float key,
-                                                              float kt, float skt, float lmod, float *c)
+                                                              float kt, float skt, float rx, float mo, float lmod,
+                                                              float *c)
 {
-    float xa;
+    float xa, lo = 4.3219f, hi = 15.2f;  /* 20 Hz .. 37.6 kHz (under 2x Nyquist) */
     uint32_t j;
+    if (type == F_COMB) {                /* 40 Hz (its delay line's length) .. 10 kHz */
+        lo = 5.3219281f;
+        hi = 13.287712f;
+    } else if (type == F_FORMANT) {      /* its vowels three octaves down or up at most */
+        lo = LOG2_C2 - 3.0f;
+        hi = LOG2_C2 + 3.0f;
+    }
     if (!cc.fok || note != cc.fnote || key != cc.fkey) {
         cc.fnote = note;
         cc.fkey = key;
         cc.kn = key * (note - KEY_REF) / 12.0f;
         cc.fok = 1u;
     }
-    lc = fm_clampf(lc + cc.kn, 4.3219f, 15.2f);   /* 20 Hz .. 37.6 kHz (under 2x Nyquist) */
+    lc = fm_clampf(lc + cc.kn, lo, hi);
     f_lc += (lc - f_lc) * 0.12f;
-    xa = fm_clampf(f_lc + lmod, 4.3219f, 15.2f);   /* (the matrix's octaves, after the smoothing) */
+    xa = fm_clampf(f_lc + lmod, lo, hi); /* (the matrix's octaves, after the smoothing) */
     if (!cc.gok || xa != cc.xa) {
         cc.xa = xa;
         cc.hz = fm_exp2f(xa);
@@ -757,8 +847,10 @@ static inline __attribute__((always_inline)) void filter_step(float note, uint32
         cc.cok = 0u;
     }
     dv.cutoff = cc.hz;
-    f_k += (kt - f_k) * 0.12f;           /* (both kept moving: a change of filter finds its RES where it should be) */
+    f_k += (kt - f_k) * 0.12f;           /* (all kept moving: a change of filter finds its RES where it should be) */
     f_sk += (skt - f_sk) * 0.12f;
+    f_rx += (rx - f_rx) * 0.12f;
+    f_mo += (mo - f_mo) * 0.12f;
     if (type == F_LP24) {
         if (cc.cok != 1u || f_k != cc.k) {
             float g = cc.g, k = f_k, G = g / (1.0f + g), G2 = G * G, G3 = G2 * G, G4 = G3 * G;
@@ -772,6 +864,41 @@ static inline __attribute__((always_inline)) void filter_step(float note, uint32
             cc.c[C_MK] = 1.0f + 0.5f * k;   /* the bass the resonance takes, partly given back */
             cc.k = k;
             cc.cok = 1u;
+        }
+    } else if (type == F_COMB) {
+        if (cc.cok != 3u || f_rx != cc.rx || f_mo != cc.mo) {
+            /* RES: the feedback g (0 .. 0.98); MORPH: the open tube (0) to the closed (100); each tube's peaks held at
+             * the input's level */
+            float r = f_rx, g = 0.98f * r * (2.0f - r), m = fm_clampf(f_mo, 0.0f, 1.0f);
+            cc.c[C_CD] = fm_minf(FS2 / cc.hz, COMB_DMAX);
+            cc.c[C_CG] = g;
+            cc.c[C_CO] = (1.0f - m) * (1.0f - g);
+            cc.c[C_CC] = m * (1.0f - g);
+            cc.rx = f_rx;
+            cc.mo = f_mo;
+            cc.cok = 3u;
+        }
+        for (j = 0; j < 4u; j++) dv.fz[j] = cc.c[j];
+    } else if (type == F_FORMANT) {
+        if (cc.cok != 4u || f_rx != cc.rx || f_mo != cc.mo) {
+            /* MORPH: between two vowels (log2 Hz); CUTOFF (with KEY and the matrix) moves all three; RES: Q 3 .. 20 */
+            float pos = fm_clampf(f_mo, 0.0f, 1.0f) * 4.0f, t, sh = cc.xa - LOG2_C2;
+            float q = 1.0f / (3.0f * fm_exp2f(2.7369656f * f_rx));
+            uint32_t v = (uint32_t)(int32_t)pos, i;
+            if (v > 3u) v = 3u;
+            t = pos - (float)(int32_t)v;
+            for (i = 0; i < 3u; i++) {
+                float hz = fm_clampf(fm_exp2f(VOWEL[v][i] + (VOWEL[v + 1u][i] - VOWEL[v][i]) * t + sh), 30.0f, 16000.0f);
+                float w = FM_PI * hz / FS2;
+                cc.c[C_F1 + i] = 2.0f * w * (1.0f - w * w * (1.0f / 6.0f));   /* 2 sin(w), within 0.1 % */
+                cc.c[C_FG1 + i] = FGAIN[i] * fm_sqrtf(q) * FMT_LEVEL;   /* (a band-pass's peak is 1/q) */
+                dv.fz[i] = hz;
+            }
+            cc.c[C_FQ] = q;
+            dv.fz[3] = 1.0f / q;
+            cc.rx = f_rx;
+            cc.mo = f_mo;
+            cc.cok = 4u;
         }
     } else if (cc.cok != 2u || f_sk != cc.sk) {
         float g = cc.g, sk = f_sk, a1 = 1.0f / (1.0f + g * (g + sk)), a2 = g * a1;
@@ -796,11 +923,28 @@ float dsp_filter_mag(float hz)
         float d4 = d * d * d * d, lr = a / d4, li = b / d4, dr = 1.0f + k * lr, di = k * li;
         m2 = (lr * lr + li * li) / (dr * dr + di * di);
         return fm_sqrtf(m2) * (1.0f + 0.5f * k);
+    } else if (P.ftype == F_COMB) {      /* the two tubes now: lo / (1 - g z^-D) + lc / (1 + g z^-D/2) */
+        float th = 2.0f * FM_PI * hz * dv.fz[C_CD] / FS2, g = dv.fz[C_CG], c1 = fm_cosf(th), s1 = fm_sinf(th);
+        float c2 = fm_cosf(0.5f * th), s2 = fm_sinf(0.5f * th);
+        float ar = 1.0f - g * c1, ai = g * s1, br = 1.0f + g * c2, bi = -g * s2;   /* (z^-D = cos - j sin) */
+        float da = ar * ar + ai * ai, db = br * br + bi * bi;
+        float re = dv.fz[C_CO] * ar / da + dv.fz[C_CC] * br / db, im = -dv.fz[C_CO] * ai / da - dv.fz[C_CC] * bi / db;
+        return fm_sqrtf(re * re + im * im);
+    } else if (P.ftype == F_FORMANT) {   /* its three band-passes now, summed: (jw/Q) / (1 - w^2 + jw/Q) each */
+        float re = 0.0f, im = 0.0f, iq = 1.0f / fm_maxf(dv.fz[3], 1.0f);
+        uint32_t i;
+        for (i = 0; i < 3u; i++) {
+            float u = hz / fm_maxf(dv.fz[i], 1.0f), a = 1.0f - u * u, b = u * iq, d = a * a + b * b;
+            re += FGAIN[i] * FMT_LEVEL * fm_sqrtf(iq) * b * b / d / iq;   /* (the render's gain, over 1/Q's) */
+            im += FGAIN[i] * FMT_LEVEL * fm_sqrtf(iq) * b * a / d / iq;
+        }
+        return fm_sqrtf(re * re + im * im);
     } else {
         float kk = 1.0f / dsp_res_q(P.res), re = 1.0f - w * w, im = kk * w;
         m2 = fm_sqrtf(re * re + im * im);
         if (P.ftype == F_LP12) return 1.0f / m2;
         if (P.ftype == F_BP) return kk * w / m2;
+        if (P.ftype == F_NOTCH) return fm_fabsf(re) / m2;
         return w * w / m2;
     }
 }
@@ -1098,6 +1242,7 @@ typedef struct {
     float gk, a_lin, a_k, sus, d_k, r_k, d_lin, r_lin;      /* GLIDE; the amp's attack, decay and release */
     float ga, gb, subg, noiseg, drive, dcomp, outg;          /* A-B, SUB, NOISE, DRIVE (its gain; SOFT's k), LEVEL */
     float dx, shv, shmix;                                    /* DRIVE's place, SHAPE, SHAPER MIX: 0..1 */
+    float rx, morph;                                         /* RES's place, MORPH: 0..1 */
     uint32_t sh, post, shdc;                                 /* the ALGORITHM (SH_*); PLACE after the filter; the
                                                               * shaper can leave DC (taken out after it) */
     float bp, ra, rb, half_hz, sub_div;                      /* B PITCH; the beat; the sub's octave */
@@ -1278,7 +1423,7 @@ PLAT_RAM_CODE __attribute__((flatten)) static void ctl_pass(uint32_t n)
         float note, f0, fa, fb, fs, bhz, m[D_N];
         float ra = K.ra, rb = K.rb, hh = K.half_hz, ga = K.ga, gb = K.gb, subg = K.subg, noiseg = K.noiseg;
         float drive = K.drive, dcomp = K.dcomp, kt = K.kt, skt = K.skt, lmod = 0.0f, wk = -1.0f, gl1, gr1;
-        float dx = K.dx, sv = K.shv, smix = K.shmix;
+        float dx = K.dx, sv = K.shv, smix = K.shmix, rx = K.rx, mo = K.morph;
         float dk[2] = {-1.0f, -1.0f}, wa[2] = {K.wa[0], K.wa[1]};
         uint32_t dm = K.dm, sl0;
         if (glide_on) note_cur += (note_tgt - note_cur) * K.gk; else note_cur = note_tgt;
@@ -1326,10 +1471,11 @@ PLAT_RAM_CODE __attribute__((flatten)) static void ctl_pass(uint32_t n)
             if (dm & DM(D_SHAPER_MIX)) smix = fm_clampf(K.shmix + m[D_SHAPER_MIX], 0.0f, 1.0f);
             if (dm & DM(D_CUTOFF)) lmod = m[D_CUTOFF] * 10.0f;   /* +-10 octaves at full depth */
             if (dm & DM(D_RES)) {
-                float rx = fm_clampf((float)P.res * 0.01f + m[D_RES], 0.0f, 1.0f);
+                rx = fm_clampf((float)P.res * 0.01f + m[D_RES], 0.0f, 1.0f);
                 kt = res_k_x(rx);
                 skt = 1.0f / res_q_x(rx);
             }
+            if (dm & DM(D_MORPH)) mo = fm_clampf(K.morph + m[D_MORPH], 0.0f, 1.0f);
         }
         rate_mul[0] = dm & DM(D_LFO1_RATE) ? fm_exp2f(m[D_LFO1_RATE] * 4.0f) : 1.0f;   /* +-4 octaves */
         rate_mul[1] = dm & DM(D_LFO2_RATE) ? fm_exp2f(m[D_LFO2_RATE] * 4.0f) : 1.0f;
@@ -1371,7 +1517,7 @@ PLAT_RAM_CODE __attribute__((flatten)) static void ctl_pass(uint32_t n)
 #endif
             for (o = 0; o < 2u; o++) osc_step_c(o, fo[o], go[o], dk[o], wk, wa[o], mr[o], &ost[sbk][o]);
         }
-        filter_step(note, K.ftype, K.lc, K.key, kt, skt, lmod, e->c);
+        filter_step(note, K.ftype, K.lc, K.key, kt, skt, rx, mo, lmod, e->c);
         if (!cc.sok || fs != cc.sfs || K.sub_div != cc.sdiv || K.sub_tri != cc.stri) {
             cc.sfs = fs;
             cc.sdiv = K.sub_div;
@@ -1613,6 +1759,8 @@ PLAT_RAM_CODE __attribute__((noinline, flatten)) static void chain_filt(uint32_t
     svf_t *sv = &svf[ch];
     dcb_t *dc = &dcb[ch];
     shs_t *st = &shs[ch];
+    comb_t *cb = &comb[ch];
+    fmt_t *fm = &fmt[ch];
     float *h = hb[ch] + HB_H;
     if (K.warped && !dc->on) dc->x1 = dc->y1 = 0.0f;
     dc->on = K.warped;
@@ -1650,6 +1798,10 @@ PLAT_RAM_CODE __attribute__((noinline, flatten)) static void chain_filt(uint32_t
             if (k) continue;
             if (type == F_LP24)
                 for (j = 0; j < 16u; j++) y[j] = ladder(ld, c, x[j]);
+            else if (type == F_COMB)
+                comb_run(comb_buf[ch], cb, c, x, y);
+            else if (type == F_FORMANT)
+                formant_run(fm, c, x, y);
             else
                 for (j = 0; j < 16u; j++) y[j] = svf_tick(sv, c, x[j], type);
         }
@@ -1802,6 +1954,8 @@ static void passes(float *l, float *r, uint32_t n)
     svf_t sk;
     dcb_t dk;
     shs_t shk;
+    fmt_t fk;
+    comb_t ck;
     float hk[HB_H];
 #endif
     one_bus = !(UPPER(0) < osc[0].n || UPPER(1) < osc[1].n);   /* (one voice each: all on the first core) */
@@ -1861,6 +2015,8 @@ static void passes(float *l, float *r, uint32_t n)
             sk = svf[1];
             dk = dcb[1];
             shk = shs[1];
+            fk = fmt[1];
+            ck = comb[1];                /* (COMB's delay lines: their indexes alone, as COMB_N says) */
             for (j = 0; j < HB_H; j++) hk[j] = hb[1][j];
             on2 = plat_cpu2_run(chain_pass, 1u);
         }
@@ -1875,6 +2031,8 @@ static void passes(float *l, float *r, uint32_t n)
                 svf[1] = sk;
                 dcb[1] = dk;
                 shs[1] = shk;
+                fmt[1] = fk;
+                comb[1] = ck;
                 for (j = 0; j < HB_H; j++) hb[1][j] = hk[j];
                 on2 = 0;
             }
@@ -1979,7 +2137,10 @@ static void block_settings(void)
     K.post = P.place == PL_POST;
     K.outg = OUT_G * 2.0f * ((float)P.level / 100.0f) * ((float)P.level / 100.0f);
     K.bp = fm_exp2f((float)P.bpitch / 12.0f);            /* B PITCH and the beat as ratios */
-    K.lc = fm_log2f(dsp_cutoff_law(P.cutoff));
+    K.lc = P.ftype == F_COMB || P.ftype == F_FORMANT ? LOG2_C2 + ((float)P.cutoff - 50.0f) / 24.0f   /* (a pitch) */
+                                                     : fm_log2f(dsp_cutoff_law(P.cutoff));
+    K.rx = (float)P.res / 100.0f;
+    K.morph = (float)P.morph / 100.0f;
     K.key = (float)P.key / 100.0f;
     K.kt = dsp_res_k(P.res);
     K.skt = 1.0f / dsp_res_q(P.res);
@@ -2032,6 +2193,11 @@ void dsp_render(float *l, float *r, uint32_t n)
         for (o = 0; o < 2u; o++) {
             for (v = 0; v < 4u; v++) lad[o].s[v] = 0.0f;
             svf[o].ic1 = svf[o].ic2 = 0.0f;
+            for (v = 0; v < 3u; v++) fmt[o].lp[v] = fmt[o].bp[v] = 0.0f;
+            if (K.ftype == F_COMB) {     /* (its delay lines too: once, as COMB is picked) */
+                for (j = 0; j < COMB_N + COMB_H; j++) comb_buf[o][j] = 0.0f;
+                comb[o].i = comb[o].k = 0u;
+            }
         }
         last_ftype = K.ftype;
     }
@@ -2042,6 +2208,11 @@ void dsp_render(float *l, float *r, uint32_t n)
         for (j = 0; j < HB_H; j++) hb[1][j] = hb[0][j];
         dcb[1] = dcb[0];
         shs[1] = shs[0];
+        fmt[1] = fmt[0];
+        if (K.ftype == F_COMB) {
+            for (j = 0; j < COMB_N + COMB_H; j++) comb_buf[1][j] = comb_buf[0][j];
+            comb[1] = comb[0];
+        }
     }
     was_mono = mono;
     K.xfade = 0;
@@ -2064,6 +2235,10 @@ void dsp_render(float *l, float *r, uint32_t n)
         shs[o].x1 = fm_flush(shs[o].x1);
         shs[o].y1 = fm_flush(shs[o].y1);
         shs[o].z1 = fm_flush(shs[o].z1);
+        for (v = 0; v < 3u; v++) {
+            fmt[o].lp[v] = fm_flush(fmt[o].lp[v]);
+            fmt[o].bp[v] = fm_flush(fmt[o].bp[v]);
+        }
         shs[o].h = fm_flush(shs[o].h);
         for (v = 0; v < osc[o].n; v++) dv.uph[o][v] = (float)(int32_t)(osc[o].ph[v] >> 1) * (1.0f / 2147483648.0f);
     }

@@ -90,3 +90,7 @@ H4	harmonic 4
 H5	harmonic 5
 H6	harmonic 6
 H7	harmonic 7
+NOTCH	notch
+COMB	comb
+FORMANT	formant
+VOWEL	vowel

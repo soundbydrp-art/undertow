@@ -628,7 +628,7 @@ static void speak(void)
 
 /* ----------------------------------------------------------------------------------------- the controls --- */
 enum { FM_DEAD, FM_NUM, FM_PCT, FM_BEAT, FM_CUTOFF, FM_ATTACK, FM_TIME, FM_GLIDE, FM_SEMI, FM_DETUNE, FM_ENUM,
-       FM_TUNE, FM_DRIVE, FM_SHAPE,
+       FM_TUNE, FM_DRIVE, FM_SHAPE, FM_MORPH,
        /* the movement's (move_ui.c): SHAPE's knobs, TIMING's values, a MOD depth */
        FM_SPOINT, FM_STIME, FM_SLEVEL, FM_SCURVE, FM_ELEN, FM_LRATE, FM_DIV, FM_RATIO, FM_SUS, FM_FADE, FM_PHASE,
        FM_MOD };
@@ -691,7 +691,8 @@ static void controls(uint32_t page, ctl_t c[4])
     case PG_FILTER:
         ctl_set(&c[0], "CUTOFF", FM_CUTOFF, 0, 100, &P.cutoff);
         ctl_set(&c[1], "RES", FM_NUM, 0, 100, &P.res);
-        ctl_set(&c[2], "MORPH", FM_DEAD, 0, 100, 0);
+        if (P.ftype == F_COMB || P.ftype == F_FORMANT) ctl_set(&c[2], "MORPH", FM_MORPH, 0, 100, &P.morph);
+        else ctl_set(&c[2], "MORPH", FM_DEAD, 0, 100, 0);   /* (COMB's and FORMANT's alone) */
         ctl_set(&c[3], "KEY", FM_PCT, 0, 100, &P.key);
         break;
     case PG_OSCA:
@@ -778,6 +779,18 @@ static void hz_text(float hz, char *v, const char **u)
     else { int_text(iround(hz / 1000.0f), v); *u = "KHZ"; }
 }
 
+static void vowel_text(int32_t x, char *v)  /* FORMANT's MORPH: A, E, I, O, U at 0, 25 .. 100; A-E between */
+{
+    static const char VW[5] = {'A', 'E', 'I', 'O', 'U'};
+    int32_t i = clamp(x, 0, 100) / 25, r = clamp(x, 0, 100) % 25;
+    v[0] = VW[i];
+    if (r && i < 4) {
+        v[1] = '-';
+        v[2] = VW[i + 1];
+        v[3] = 0;
+    } else v[1] = 0;
+}
+
 static void tenth_text(float x, char *v)    /* 12, 6.5: a whole number without its .0 */
 {
     if (fm_fabsf(x - (float)iround(x)) < 0.05f) int_text(iround(x), v);
@@ -807,7 +820,14 @@ static void ctl_text(const ctl_t *c, char *v, const char **u)
         if (P.beat_mode == BM_FIXED) { small_text(dsp_beat_fixed_hz((uint32_t)x), v); *u = "HZ"; }
         else { small_text(dsp_beat_cents((uint32_t)x), v); *u = "CT"; }
         break;
-    case FM_CUTOFF: hz_text(dsp_cutoff_law((uint32_t)x), v, u); break;
+    case FM_CUTOFF:                      /* COMB's and FORMANT's: a pitch, half a semitone a step from 50 */
+        if (P.ftype == F_COMB || P.ftype == F_FORMANT) {
+            if (x > 50) text_cat(v, "+");
+            if (x & 1) fix_text((float)(x - 50) / 2.0f, 1, v + (x > 50));
+            else int_text((x - 50) / 2, v + (x > 50));
+            *u = "ST";
+        } else hz_text(dsp_cutoff_law((uint32_t)x), v, u);
+        break;
     case FM_ATTACK: time_text(dsp_time_law((uint32_t)x, 1), v, u); break;
     case FM_TIME: time_text(dsp_time_law((uint32_t)x, 0), v, u); break;
     case FM_GLIDE:
@@ -830,6 +850,13 @@ static void ctl_text(const ctl_t *c, char *v, const char **u)
         if (P.shaper == SH_CRUSH && x) { tenth_text(dsp_crush_bits((float)x / 100.0f), v); *u = "BIT"; }
         else int_text(x, v);
         break;
+    case FM_MORPH:                       /* FORMANT's vowel (between two: both); COMB's, as % */
+        if (P.ftype == F_FORMANT) vowel_text(x, v);
+        else {
+            int_text(x, v);
+            *u = "%";
+        }
+        break;
     case FM_SHAPE:                       /* what SHAPE is for the ALGORITHM: CHEBY's harmonic, CRUSH's rate */
         if (P.shaper == SH_CHEBY) {
             text_cat(v, "H");
@@ -848,7 +875,7 @@ static void ctl_text(const ctl_t *c, char *v, const char **u)
 
 /* ALGORITHM on each page: what it picks (the chip's label) and the choice now */
 static const char *const WAVE_NAME[W_N] = {"SAW", "SQUARE", "TRIANGLE", "SINE", "PULSE"};
-static const char *const FTYPE_NAME[F_N] = {"LP24", "LP12", "BP", "HP"};
+static const char *const FTYPE_NAME[F_N] = {"LP24", "LP12", "BP", "HP", "NOTCH", "COMB", "FORMANT"};
 static const char *const SUB_NAME[SUB_N] = {"SINE -1 OCT", "SINE -2 OCT", "TRI -1 OCT", "TRI -2 OCT"};
 static const char *const BMODE_NAME[BM_N] = {"KEY", "FIXED"};
 static const char *const CURVE_NAME[EC_N] = {"EXP", "LINEAR"};
@@ -1345,19 +1372,55 @@ static void draw_filter(uint16_t ac)
     text_c(x_of_f(1000.0f), bot + 4, &FONT_T, "1K", UC_LBL);
     text_c(x_of_f(10000.0f), bot + 4, &FONT_T, "10K", UC_LBL);
     text_r(228, top + iround(db_top / (db_top - db_bot) * (float)(bot - top)) - 11, &FONT_T, "0 DB", UC_LBL);
-    for (x = 10; x < 230; x++) {             /* the response: filled under, the curve over */
-        float m = dsp_filter_mag(fx_of(x)), db = 20.0f * fm_log2f(fm_maxf(m, 1e-6f)) * 0.30103f;
-        int32_t y = top + iround((db_top - fm_clampf(db, db_bot, db_top)) / (db_top - db_bot) * (float)(bot - top));
-        cv_rect(x, y, 1, bot - y, fill);
-        if (x > 10) {
-            cv_line(px, py - 1, x, y - 1, blend(ac, UC_BG, 90));
-            cv_line(px, py, x, y, ac);
-            cv_line(px, py + 1, x, y + 1, ac);
+    if (P.ftype == F_COMB) {                 /* its teeth: each column from its valley to the peak in it (a column
+                                              * wider than a tooth: the comb's whole span, lowest to highest) */
+        float fc = 88200.0f / fm_maxf(dv.fz[0], 1.0f), lo = 1e9f, hi = 0.0f;
+        for (i = 1; i <= 4u; i++) {          /* (both tubes' peaks and valleys sit at multiples of fc / 2) */
+            float m = dsp_filter_mag(0.5f * fc * (float)i);
+            lo = fm_minf(lo, m);
+            hi = fm_maxf(hi, m);
         }
-        px = x;
-        py = y;
+        for (x = 10; x < 230; x++) {
+            float f0 = fx_of(x), f1 = fx_of(x + 1), mn, mx, k;
+            int32_t y0, y1, dense = f1 - f0 >= fc;
+            if (dense) {
+                mn = lo;
+                mx = hi;
+            } else {
+                mn = mx = dsp_filter_mag(0.5f * (f0 + f1));
+                k = fc * (float)(int32_t)(f0 / fc + 1.0f);   /* the first harmonic past f0 */
+                if (k < f1) mx = fm_maxf(mx, dsp_filter_mag(k));
+            }
+            y0 = top + iround((db_top - fm_clampf(20.0f * fm_log2f(fm_maxf(mx, 1e-6f)) * 0.30103f, db_bot, db_top)) /
+                              (db_top - db_bot) * (float)(bot - top));
+            y1 = top + iround((db_top - fm_clampf(20.0f * fm_log2f(fm_maxf(mn, 1e-6f)) * 0.30103f, db_bot, db_top)) /
+                              (db_top - db_bot) * (float)(bot - top));
+            cv_rect(x, y1, 1, bot - y1, fill);
+            cv_rect(x, y0, 1, y1 - y0 + 1, dense ? blend(ac, UC_BG, 110) : ac);
+        }
+    } else
+        for (x = 10; x < 230; x++) {         /* the response: filled under, the curve over */
+            float m = dsp_filter_mag(fx_of(x)), db = 20.0f * fm_log2f(fm_maxf(m, 1e-6f)) * 0.30103f;
+            int32_t y = top + iround((db_top - fm_clampf(db, db_bot, db_top)) / (db_top - db_bot) * (float)(bot - top));
+            cv_rect(x, y, 1, bot - y, fill);
+            if (x > 10) {
+                cv_line(px, py - 1, x, y - 1, blend(ac, UC_BG, 90));
+                cv_line(px, py, x, y, ac);
+                cv_line(px, py + 1, x, y + 1, ac);
+            }
+            px = x;
+            py = y;
+        }
+    if (P.ftype == F_FORMANT) {              /* the three peaks now, and the vowel MORPH is at */
+        float mo = fm_clampf((float)P.morph / 100.0f + (dv.moved & 1u << D_MORPH ? dv.mod[D_MORPH] : 0.0f), 0.0f, 1.0f);
+        for (i = 0; i < 3u; i++) vdash(clamp(x_of_f(dv.fz[i]), 10, 229), top, bot, UC_SEC);
+        t[0] = 0;
+        text_cat(t, "VOWEL ");
+        vowel_text(iround(mo * 100.0f), t + 6);
+        cv_text(12, top - 1, &FONT_XS, t, UC_TXT);
+        return;
     }
-    xc = clamp(x_of_f(dv.cutoff), 10, 229);   /* the cutoff now (KEY moves it with the note) */
+    xc = clamp(x_of_f(dv.cutoff), 10, 229);   /* the cutoff now (KEY moves it with the note); COMB's pitch */
     vdash(xc, top, bot, UC_SEC);
     hz_text(dv.cutoff, t, &u);
     text_cat(t, " ");
@@ -1939,6 +2002,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "beat")) *got = P.beat;
     else if (!strcmp(what, "beat_mode")) *got = P.beat_mode;
     else if (!strcmp(what, "ftype")) *got = P.ftype;
+    else if (!strcmp(what, "morph")) *got = P.morph;
     else if (!strcmp(what, "wave_a")) *got = P.wave[0];
     else if (!strcmp(what, "wave_b")) *got = P.wave[1];
     else if (!strcmp(what, "voices_a")) *got = P.voices[0];

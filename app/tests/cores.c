@@ -178,6 +178,32 @@ int main(int argc, char **argv)
             blocks(4);
         }
     }
+    /* the new filters: NOTCH, COMB (its two tubes' delay lines: the job's samples kept and put back) and FORMANT, with
+     * MORPH and CUTOFF moving, in stereo and mono */
+    P.mod[D_SHAPE][SRC_LFO1] = 0;
+    P.mod[D_SHAPER_MIX][SRC_ENV2] = 0;
+    P.shaper = SH_FOLD;
+    P.drive = 20;
+    P.shape = 0;
+    P.shdry = 0;
+    P.place = PL_PRE;
+    P.mod[D_MORPH][SRC_LFO1] = 70;
+    P.mod[D_CUTOFF][SRC_ENV2] = 30;
+    {
+        uint32_t k;
+        for (k = 0; k < 9u; k++) {
+            P.ftype = (uint8_t)(F_NOTCH + k % 3u);
+            P.cutoff = (uint8_t)(40u + 5u * k);
+            P.res = (uint8_t)(30u + 8u * k);
+            P.morph = (uint8_t)(12u * k);
+            P.key = (uint8_t)(k & 1u ? 100u : 0u);
+            P.width = (uint8_t)(k % 4u == 3u ? 0u : 60u);
+            dsp_note_on(33 + 4 * (int32_t)k, 110);
+            blocks(30);
+            dsp_note_off(33 + 4 * (int32_t)k);
+            blocks(4);
+        }
+    }
     printf("%016llx\n", (unsigned long long)h);
     return 0;
 }

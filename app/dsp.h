@@ -16,7 +16,10 @@
 enum { W_SAW, W_SQUARE, W_TRI, W_SINE, W_PULSE, W_N };
 /* WARP: how each voice's cycle is bent before it sounds, by AMOUNT (0: not at all) */
 enum { WP_SYNC, WP_BEND, WP_PWM, WP_MIRROR, WP_QUANT, WP_PD, WP_FM, WP_RM, WP_N };
-enum { F_LP24, F_LP12, F_BP, F_HP, F_N };
+/* the filter: LP24 (the ladder), LP12, BP, HP and NOTCH (the state-variable filter), COMB (tuned to the note: MORPH from
+ * positive feedback through to negative, an octave down and hollow) and FORMANT (three vowel peaks: MORPH glides A, E,
+ * I, O, U). COMB's and FORMANT's CUTOFF is a pitch: 50 as set (at C2; with KEY 100, every note), half a semitone a step */
+enum { F_LP24, F_LP12, F_BP, F_HP, F_NOTCH, F_COMB, F_FORMANT, F_N };
 enum { SUB_SINE1, SUB_SINE2, SUB_TRI1, SUB_TRI2, SUB_N };   /* a sine or triangle, one or two octaves down */
 enum { PH_FREE, PH_RESET, PH_RANDOM, PH_N };
 enum { VM_MONO, VM_LEGATO, VM_N };
@@ -66,6 +69,9 @@ typedef struct {
     uint32_t moved;                      /* bit d: destination d has a route */
     float wait_pct;                      /* the first core's waits for the second, % of a block's time (averaged) */
     float prof[8];                       /* each part of the render, % of a block's time (averaged): DSP_PR_* */
+    float fz[4];                         /* the filter at the last step, for the screen: COMB its delay (samples at
+                                          * 88.2 kHz), its feedforward and feedback, its level; FORMANT its three
+                                          * peaks (Hz) and their Q */
 } dsp_view_t;
 /* the render's parts, as the CPU page shows them (timed in an app build, with the second core's code in it) */
 enum { DSP_PR_SETUP, DSP_PR_CTL, DSP_PR_OSC, DSP_PR_OSCW, DSP_PR_CHAIN, DSP_PR_CHAINW, DSP_PR_OUT, DSP_PR_END,

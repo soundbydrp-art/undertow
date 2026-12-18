@@ -100,9 +100,9 @@ expect page 1
 turn ALGO 1
 wait 30
 expect ftype 1
-turn ALGO 5
+turn ALGO 9
 wait 30
-expect ftype 3
+expect ftype 6
 # PRESETS: the next patch, and back: the edits go (not saved); picking a patch does not light SAVE
 turn PRESET 1
 wait 30
@@ -194,6 +194,52 @@ turn K4 -1
 wait 30
 expect shmix 100
 expect place 0
+expect dirty 0
+# the FILTER page's new types (ALGORITHM): NOTCH; COMB, whose MORPH is live and CUTOFF a pitch; FORMANT, the vowels;
+# each sounds; all back as it was, the patch as saved
+tap HOME
+wait 30
+expect page 0
+tap HOME
+wait 30
+expect page 1
+turn ALGO 4
+wait 30
+expect ftype 4
+key 7 down 100
+wait 300
+expect peak >100
+key 7 up
+wait 300
+turn ALGO 1
+wait 30
+expect ftype 5
+turn K3 50 200
+turn K2 40 200
+wait 30
+expect morph 50
+key 7 down 100
+wait 500
+expect peak >100
+key 7 up
+wait 300
+turn ALGO 1
+wait 30
+expect ftype 6
+turn K3 25 200
+wait 30
+expect morph 75
+key 7 down 100
+wait 500
+expect peak >60
+key 7 up
+wait 300
+turn K3 -75 200
+turn K2 -40 200
+turn ALGO -6
+wait 30
+expect ftype 0
+expect morph 0
 expect dirty 0
 # SAVE keeps an edit across a restart
 tap HOME
