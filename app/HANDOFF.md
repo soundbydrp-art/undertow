@@ -2,8 +2,9 @@
 
 Paste this into a new session to resume. Last updated 2026-12-15 (phase 3 is under way: the render runs in passes
 on two cores; 0.2.5-beta trimmed it (ORIGIN 16 % on one core, SWARM 23 % on two); the eight warps are out (0.2.6-beta,
-Andy: "warp all sorted"); the eight shapers are built (SHAPER page: ALGORITHM, DRIVE, SHAPE, MIX, PLACE; SHAPE and
-SHAPER MIX live in the matrix) and 0.2.7-beta is ready for Andy to publish. Next: NOTCH, COMB and FORMANT).
+Andy: "warp all sorted"); the eight shapers (SHAPER page: ALGORITHM, DRIVE, SHAPE, MIX, PLACE) and the filters NOTCH,
+COMB and FORMANT (with MORPH) are built; Andy heard both demos ("sick stuff") but has not published 0.2.7-beta yet, so
+it carries both. Next: the effects).
 
 ## What it is
 Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
@@ -69,11 +70,12 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   18,944 B; bebc95a's ctl_pass held osc_step twice, 3,608 instructions, now one call in a loop, 3,014), RAM 63,264
   B; no 64-bit multiply beside a load; no calls out of RAM. A demo of the warps (ORIGIN at CUTOFF 70, each warp's AMOUNT swept up and
   down) went to Andy as an MP3 (made with the simulator: /home/claude/work/warpdemo/demo.txt).
-- 0.2.7-beta: ready, not published (main, from 5e95284 and the handoff after). The eight shapers (below, "The
-  shapers"). Link:
+- 0.2.7-beta: ready, not published (main: the shapers from 5e95284, the filters from aaf7b10, the docs after). The
+  eight shapers and NOTCH, COMB and FORMANT (below, "The shapers", "The filters"). Link:
   https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.7-beta&target=main&title=UNDERTOW+0.2.7-beta&prerelease=1
-  A demo (ORIGIN at CUTOFF 70 on the SHAPER page, SHAPE 40, each ALGORITHM's DRIVE swept 0-69-0) went to Andy as an MP3
-  (/home/claude/work/shapedemo/demo.txt).
+  Demos went to Andy as MP3s: the shapers (ORIGIN at CUTOFF 70 on the SHAPER page, SHAPE 40, each ALGORITHM's DRIVE
+  swept 0-69-0: /home/claude/work/shapedemo/demo.txt) and the filters (NOTCH swept, COMB in tune under a riff with
+  MORPH open to closed, FORMANT A to U and back: /home/claude/work/filterdemo/demo.txt).
 - Pull before pushing after a release: site.yml pushes its own commit to main (a push from here is refused as not a
   fast-forward until rebased).
 
@@ -84,10 +86,10 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   (the SHAPE, TIMING and MOD pages). `app/app.h`, `app/fm1.toml`, `app/words.tsv`.
 - Tests: `app/tests/same.c` with `tests/same_as.sh [REV]` (the voice against another revision's, float for float, on
   one core and two: for render work that must not change the sound), `app/tests/basic.txt` (185 checks in the
-  simulator), `migrate.txt` with `ut01-store.img` (a 1 MiB flash
+  simulator; 198 since the filters), `migrate.txt` with `ut01-store.img` (a 1 MiB flash
   saved by 0.1.2's simulator: 20 checks), `migrate2.txt` with `ut02-store.img` (0.2.6-beta's simulator: ORIGIN at
   BEAT 43 and DRIVE 12, WOBBLE at CUTOFF 45, WOBBLE the slot: 28 checks), `clicks.c` (note-change clicks),
-  `movement.c` (23 checks on the engine),
+  `movement.c` (24 checks on the engine),
   `cores.c` (the render on two cores against one, to the bit, 3 ways the second core can behave), `screens.txt` (the
   manual's shots into app/docs/img), `tour.txt` (the audio tour). `tests/run_tests.sh` runs them.
 - `app/docs/MANUAL.md`, `app/site/landing.md` (release site, base/tools/make_site.py), `app/site/preview.md`.
@@ -96,8 +98,8 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
 - `base/` — fm1-base submodule @0a31f39 (bsp @7a9d4da).
 
 ## Build, test, release
-- Host: `./build.sh --host`, then `sh tests/run_tests.sh`: 185 + 20 + 28 migration checks, clicks under +3 dB,
-  movement 23 of 23, two cores the same as one.
+- Host: `./build.sh --host`, then `sh tests/run_tests.sh`: 198 + 20 + 28 migration checks, clicks under +3 dB,
+  movement 24 of 24, two cores the same as one.
 - Web: `PATH=/home/claude/shim:$PATH ./build.sh --web` (the shim named `emcc` turns `-sSTACK_SIZE=` into
   `-sTOTAL_STACK=` for Ubuntu's emcc 3.1.6; recreate it if the workspace is new). `make_docs.sh VERSION` rebuilds
   docs/ (emu, manual, words, fonts, screenshots).
@@ -353,20 +355,54 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   memory: register spills; ~21 float on its main path, ~4 % a channel), CRUSH 10-16, the DC filter 12. Expected: a
   patch at SOFT as before; FOLD on ORIGIN (mono) ~+2 % over SOFT, on SWARM ~+2 % each core.
 
+## The filters (0.2.7, aaf7b10)
+- F_NOTCH, F_COMB, F_FORMANT after F_HP (F_N 7). MORPH is P.morph (0.1's byte, 0 in every patch so far); D_MORPH
+  left D_DEAD_MASK. The FILTER page's K3 MORPH is live for COMB and FORMANT (FM_MORPH: COMB %, FORMANT the vowel,
+  "A-E" between two), a dash for the others; FM_CUTOFF shows COMB's and FORMANT's CUTOFF in semitones.
+- CUTOFF for COMB and FORMANT is a pitch: K.lc = log2(C2's Hz) + (cutoff - 50) / 24 (half a semitone a step, two
+  octaves either way; 50 in tune at C2, KEY 100 every note), then KEY's octaves and the matrix's as for every type;
+  clamped to 40 Hz .. 10 kHz (COMB) and three octaves either way (FORMANT) in filter_step. f_rx and f_mo (RES's and
+  MORPH's places) smoothed as f_k and f_sk are; filter_step takes them (ctl_pass: rx from D_RES, mo from D_MORPH).
+- NOTCH: svf_tick's x - k v1 (its compare made the SVF loop 34 instructions a sample, from 28: ~0.2 % a channel on
+  LP12, BP and HP; specialised loops would cost ~400 B of RAM code, kept for later if wanted).
+- COMB (comb_run): two tubes from the comb's period D (= 88.2 kHz / its Hz, up to 2205): the open one y = x + g y[n -
+  D] (every harmonic of 1/D), the closed one half as long with its feedback turned over, y = x - g y[n - D/2] (the
+  odd ones: hollow, and in tune; the design doc's "negative feedback, an octave down" cancelled an in-tune Reese by
+  14-24 dB, as its peaks fell between the note's harmonics), each held at its peaks' level (1 - g), MORPH crossfading
+  them. g = 0.98 r (2 - r) from RES. Taps read with linear interpolation. Delay lines in the pool (comb_buf[2],
+  (2720 + 1616) floats each: 34.7 KB), 512 samples longer than the taps reach, so a second-core job done wrong (the
+  test runs it twice) writes only where nothing is read before it is written again: passes() keeps and restores just
+  comb[1]'s two indexes. Zeroed when COMB is picked; copied left to right going stereo.
+- FORMANT (formant_run): three Chamberlin band-passes (f = 2 sin(pi F / fs) by w - w^3/6, within 0.1 %), Q = 3 2^(2.74
+  r) (3..20), MORPH between Peterson and Barney's (a man's) A, E, I, O, U in log2 Hz, gains 1, 0.63, 0.32 times
+  1.443 sqrt(1/Q) (the make-up that keeps it near ORIGIN's level as Q rises).
+- Levels (/home/claude/work/filters/levels.c, ORIGIN's Reese at A1 and A3, against ORIGIN's LP24): COMB -3.6..+4.3 dB
+  (RES and MORPH all through), FORMANT -3.2..+6.9, NOTCH +1..+4.
+- The screen: dsp_filter_mag answers for the three (COMB from dv.fz: its D, g and the tubes' levels; FORMANT its
+  three peaks and Q). draw_filter draws COMB a column at a time from its valley to the peak in it, or the comb's whole
+  span where a column is wider than a tooth (both tubes repeat every 2 fc: their peaks and valleys sit at multiples of
+  fc / 2); FORMANT's peaks marked, the vowel named.
+- Device (devcheck on aaf7b10): image 194,876 B; .ram_text 27,924 B of 32,768 (app RAM code 24,240 B: 4.8 KB left);
+  RAM 66,116 B; pool 226,148 B of 344,064 (118 KB free); no 64-bit multiply beside a load, no compiler helpers.
+  chain_filt 1,797 instructions, ctl_pass 3,939. A sample: COMB 52 instructions (~15 float: ~2.7 % a channel), FORMANT
+  34 (~26 float: ~3 %), the LP24 ladder 62 (~5 %).
+
 ## Not done yet (next steps, in order)
-1. Andy publishes 0.2.7-beta and tries the shapers (the CPU page with FOLD on ORIGIN and on SWARM would show their
-   cost). Kept in reserve for when phase 3's effects need room: a cheaper half-band (a polyphase IIR, ~1 % a channel,
+1. Andy publishes 0.2.7-beta (the shapers and the filters) and tries them (the CPU page with FOLD, COMB or FORMANT on
+   ORIGIN and on SWARM would show their cost). Kept in reserve for when phase 3's effects need room: a cheaper half-band (a polyphase IIR, ~1 % a channel,
    not the same bits); FOLD's loop spills (91 instructions; a leaner fold_F); RECT's aliasing at full (ADAA through a
    cubic clip, whose integral is a polynomial).
 2. Still to hear from Andy: whether the SHAPE editor feels right by hand (K1's points and +, the tools), and
    whether the black-key destination set suits him.
-3. Phase 3 (FILTH): the room, the warps and the shapers are built (above). Next NOTCH, COMB and FORMANT (MORPH: the
-   FILTER page's K3, D_MORPH), then DIRT, PHASER, CHORUS, SQUASH, EQ and REVERB (the FX could be a job a block behind
-   the voice, 2.9 ms, if the first core is the busier), and the patches that need them (RAVE, GROWL, TALKER, METAL
-   TUBE, SYNC TEAR, BITE, NEURO, FILTH; WAREHOUSE's PHASER) with new PT_ numbers and their places in ORDER (each needs
-   a store object: app.h's OBJ_PATCH0 + NPATCH == OBJ_NOBJ). A patch's new bytes go at its end again (as 0.2.7's:
-   PATCH_V3 = 826 for the next loader, zeros meaning as it sounded). RAM code: 25.5 KB of 32 in 5e95284: the FX
-   will not all fit beside the voice; plan where they run (XIP with the cache, or RAM taken back elsewhere).
+3. Phase 3 (FILTH): the room, the warps, the shapers and the filters are built (above). Next DIRT, PHASER, CHORUS,
+   SQUASH, EQ and REVERB (after the amp, at 44.1 kHz; the FX could be a job a block behind the voice, 2.9 ms, if the
+   first core is the busier; REVERB's and CHORUS's delay lines in the pool, 118 KB free), and the patches that need
+   them (RAVE, GROWL, TALKER, METAL TUBE, SYNC TEAR, BITE, NEURO, FILTH; WAREHOUSE's PHASER) with new PT_ numbers and
+   their places in ORDER (each needs a store object: app.h's OBJ_PATCH0 + NPATCH == OBJ_NOBJ). GROWL, TALKER, SYNC
+   TEAR and most of NEURO and METAL TUBE could be made now (they wait on SQUASH alone). A patch's new bytes go at its
+   end again (as 0.2.7's: PATCH_V3 = 826 for the next loader, zeros meaning as it sounded). RAM code: 27.9 KB of 32
+   in aaf7b10: the FX will not all fit beside the voice; plan where they run (XIP with the cache, or RAM taken back:
+   the SVF's type compare, FOLD's spills).
 4. Phase 4 (SAMPLES AND PRINT), phase 5 (RELEASE), as the design doc's build plan says.
 5. Polish: changing the filter type while a note sounds jumps (the states reset): a few ms' crossfade. The
    emulator's screen-reader voice needs fm1-reader next to fm1-base (build.py copies it when found).
