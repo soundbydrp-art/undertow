@@ -16,14 +16,14 @@ it controls.
 ![UNDERTOW's PERFORM page](app/docs/img/perform.png)
 
 **Status: 0.2.7, phases 1 and 2 (the voice and the movement) and part of phase 3 (filth): the render runs on both of
-the FM-1's cores, and the eight warps and eight shapers are in.** NOTCH, COMB and FORMANT and the effects come next;
-samples and PRINT after (see the design doc).
+the FM-1's cores, and the eight warps, eight shapers and the filters NOTCH, COMB and FORMANT are in.** The effects
+come next; samples and PRINT after (see the design doc).
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `app/dsp.c`, `app/dsp.h` | The voice: band-limited wave tables, unison, the warps, the beat, sub and noise, the eight shapers, the LP24 ladder and the LP12/BP/HP state-variable filter at 88.2 kHz, the half-band decimator, the AMP envelope, glide and legato; the movement's render; the passes the two cores share |
+| `app/dsp.c`, `app/dsp.h` | The voice: band-limited wave tables, unison, the warps, the beat, sub and noise, the eight shapers, the LP24 ladder, the LP12/BP/HP/NOTCH state-variable filter, COMB and FORMANT at 88.2 kHz, the half-band decimator, the AMP envelope, glide and legato; the movement's render; the passes the two cores share |
 | `app/mod.c`, `app/mod.h` | The movement: drawn shapes, stock shapes, the SHAPE page's tools, the matrix's names and laws |
 | `app/app.c`, `app/app.h`, `app/move_ui.c` | The app: pages, controls, patches and the session, the bassline, MIDI, the screen; the SHAPE, TIMING and MOD pages |
 | `app/fm1.toml` | Build settings and firmware.json's fields |

@@ -2,7 +2,8 @@
 
 UNDERTOW turns the M-VAVE FM-1 into a mono Reese bass synth, from the 1988 classic to filthy neuro. Two
 oscillators of up to eight unison voices each beat against each other, bent by eight warps, with a sub, noise, eight
-shapers from warm saturation to wavefolding and bit crushing, a saturating ladder filter and glide. Two envelopes and two LFOs that you draw point by point move it all, through a mod matrix on the black
+shapers from warm saturation to wavefolding and bit crushing, a saturating ladder filter, a tuned comb, a talking
+formant filter and glide. Two envelopes and two LFOs that you draw point by point move it all, through a mod matrix on the black
 keys, with velocity, the keys' pressure, the mod wheel and the note. Every page draws what it controls: the wave
 locked to the note, the beat turning, the filter's curve, the shapes with the note riding them.
 

@@ -5,8 +5,8 @@ voices, beat against each other; a sub and noise join them, a shaper and a filte
 envelope plays them. Two envelopes and two LFOs that you draw yourself move it all, through a mod matrix on the black
 keys. Every page draws what it controls, so you can see the beat, the filter and the shapes move as you play.
 
-This is **0.2.7**, part way through phase 3 (filth): the warps and the shapers are in. NOTCH, COMB and FORMANT, the
-effects, samples and PRINT come in the next builds; their knobs show a dash until then.
+This is **0.2.7**, part way through phase 3 (filth): the warps, the shapers and the filters NOTCH, COMB and FORMANT
+are in. The effects, samples and PRINT come in the next builds; their knobs show a dash until then.
 
 ![PERFORM: ORIGIN's wave locked to the note, the beat ring at the top right, BEAT, DRIVE, CUTOFF and RES below](img/perform.png "PERFORM")
 
@@ -82,16 +82,35 @@ The filter's response, at the cutoff the voice has right now: watch it move when
 
 | ALGORITHM | K1 | K2 | K3 | K4 |
 | --- | --- | --- | --- | --- |
-| LP24, LP12, BP or HP | CUTOFF | RES | MORPH (later) | KEY |
+| LP24, LP12, BP, HP, NOTCH, COMB or FORMANT | CUTOFF | RES | MORPH (COMB and FORMANT) | KEY |
 
 - **LP24**: a four-pole ladder with a saturating input, the dark, round classic Reese.
 - **LP12**: two poles, brighter and more open.
 - **BP**: band-pass, thin and nasal.
 - **HP**: high-pass, for the top of a layered sound.
+- **NOTCH**: a hollow cut at the cutoff; swept by an LFO or an envelope, it phases. RES narrows it.
+- **COMB**: a tube that rings at the note's harmonics: metallic, resonant. RES sets how long it rings. **MORPH**
+  turns the open tube (0: every harmonic rings, bright) into a closed one (100: only the odd harmonics, hollow like
+  a clarinet). A closed tube as long as an open one sounds an octave lower; COMB's is half as long, so it stays in
+  tune.
+- **FORMANT**: three resonant peaks where a voice's vowels have them: the talking bass. **MORPH** glides through the
+  vowels A, E, I, O and U (at 0, 25, 50, 75 and 100; between two, the screen shows both). RES sharpens the peaks.
 
 **CUTOFF** runs from 20 Hz to 20 kHz. **RES** takes the LP24 to the edge of self-oscillation and the others to a
 sharp peak. **KEY** sets how far the cutoff follows the note: at 0 every note has the same cutoff; at 100 % it
 tracks the pitch exactly. The cutoff is as set at C2 and moves from there.
+
+For COMB and FORMANT, CUTOFF is a pitch instead, shown in semitones: at 50 (0 ST) COMB is in tune with C2 and FORMANT's
+vowels sit where a voice has them; each step is half a semitone, two octaves either way. With KEY at 100 %, COMB is
+in tune with every note you play: CUTOFF 74 (+12 ST) rings an octave up, 64 (+7 ST) a fifth. FORMANT usually wants KEY
+at 0, so its vowels stay put as you play.
+
+![FILTER: COMB in tune with the note, its teeth at the harmonics](img/filter-comb.png "FILTER, COMB")
+
+The screen draws COMB's teeth: where they are too close to draw one by one, it shows the span between the comb's
+lowest and highest. For FORMANT it marks the three peaks and names the vowel.
+
+![FILTER: FORMANT between O and U, its three peaks marked](img/filter-formant.png "FILTER, FORMANT")
 
 ### OSC A and OSC B (EDIT)
 
@@ -364,7 +383,7 @@ they move. Hold **SEL** and press a black key on any page to go straight there.
 | F#3 | PITCH | G#4 | SHAPE |
 | G#3 | BEAT | A#4 | CUTOFF |
 | A#3 | DETUNE | C#5 | RES |
-| C#4 | WARP | D#5 | MORPH (later) |
+| C#4 | WARP | D#5 | MORPH |
 | D#4 | A - B | F#5 | LEVEL |
 | F#4 | DRIVE | | |
 
@@ -378,13 +397,13 @@ Every destination, with what +100 does:
 | MIX | A - B, SUB, NOISE | The knob's whole range |
 | SHAPER | DRIVE, SHAPE, SHAPER MIX | The knob's whole range |
 | FILTER | CUTOFF | Up ten octaves |
-| FILTER | RES | The knob's whole range |
+| FILTER | RES, MORPH | The knob's whole range (MORPH moves COMB's tube and FORMANT's vowel) |
 | OUTPUT | LEVEL | Twice as loud; −100 silent |
 | OUTPUT | PAN | Hard right; −100 hard left |
 | LFOS | LFO 1 RATE, LFO 2 RATE | Sixteen times as fast; −100 sixteen times as slow |
 
-A negative depth moves the other way. WAVE A, WAVE B, MORPH, DIRT, PHASER, SQUASH and REVERB are in the list
-already and say IN A LATER BUILD; they come with the next builds.
+A negative depth moves the other way. WAVE A, WAVE B, DIRT, PHASER, SQUASH and REVERB are in the list already and say
+IN A LATER BUILD; they come with the next builds.
 
 ![MOD 2: WOBBLE's LFO 1 RATE, with the mod wheel on it at +50](img/mod2.png "MOD 2")
 
@@ -438,8 +457,7 @@ chop, comes in a later build.
 
 ## Coming next
 
-- **Filth**, the rest of it: NOTCH, COMB and FORMANT, and DIRT, PHASER, CHORUS, SQUASH, EQ and REVERB, with the
-  patches that need them.
+- **Filth**, the rest of it: DIRT, PHASER, CHORUS, SQUASH, EQ and REVERB, with the patches that need them.
 - **Samples and PRINT**: maths waves, single cycles, wavetables and samples as oscillators; PRINT for the MPC.
 
 UNDERTOW is built on fm1-base by Charles Vestal and felucca-bsp, from Felucca by Leo Kuroshita, Hügelton

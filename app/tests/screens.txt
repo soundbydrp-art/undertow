@@ -148,3 +148,28 @@ wait 1700
 shot shaper-fold.png
 key 7 up
 wait 300
+# FILTER: COMB in tune (KEY 100, RES 78) with a note held; then FORMANT between O and U (KEY 0)
+tap HOME
+wait 30
+tap HOME
+wait 30
+turn ALGO 5
+wait 30
+turn K1 6 100
+turn K2 60 100
+turn K4 100 100
+wait 30
+key 7 down 110
+wait 1000
+shot filter-comb.png
+key 7 up
+wait 300
+turn ALGO 1
+turn K3 88 100
+turn K4 -100 100
+wait 30
+key 7 down 110
+wait 900
+shot filter-formant.png
+key 7 up
+wait 300
