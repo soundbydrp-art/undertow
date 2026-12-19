@@ -15,7 +15,7 @@ it controls.
 
 ![UNDERTOW's PERFORM page](app/docs/img/perform.png)
 
-**Status: 0.2.8, phases 1, 2 and 3 (the voice, the movement and the filth): the render runs on both of the FM-1's
+**Status: 0.2.9, phases 1, 2 and 3 (the voice, the movement and the filth): the render runs on both of the FM-1's
 cores; the eight warps, eight shapers, the filters NOTCH, COMB and FORMANT and the effects (DIRT, PHASER, CHORUS or
 FLANGER, SQUASH, LOW CUT, TILT, SUB MONO, REVERB) are in.** The filthy factory patches come next; samples and PRINT
 after (see the design doc).

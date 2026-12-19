@@ -1,10 +1,11 @@
 # UNDERTOW — handoff
 
 Paste this into a new session to resume. Last updated 2026-12-19 (phase 3's sound is built: the render runs in
-passes on two cores; the warps (0.2.6-beta), the shapers and NOTCH, COMB and FORMANT (0.2.7-beta, published 19 Dec)
-are out; the effects (DIRT, PHASER, CHORUS/FLANGER, SQUASH, LOW CUT, TILT, SUB MONO, REVERB on the FX button's four
-pages) are built and checked on the device build: 0.2.8-beta is ready for Andy to publish. Next: the filthy factory
-patches, then phase 4).
+passes on two cores; the warps (0.2.6-beta), the shapers and NOTCH, COMB and FORMANT (0.2.7-beta) and the effects
+(DIRT, PHASER, CHORUS/FLANGER, SQUASH, LOW CUT, TILT, SUB MONO, REVERB on the FX button's four pages: 0.2.8-beta,
+published 19 Dec) are out. Andy's CPU page with everything on read EFFECTS 21-23 %; 0.2.9-beta (the effects on both
+cores, REVERB at half rate) is ready for him to publish. Next: his new readings, the filthy factory patches, then
+phase 4).
 
 ## What it is
 Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
@@ -75,11 +76,12 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   page, SHAPE 40, each ALGORITHM's DRIVE swept 0-69-0: /home/claude/work/shapedemo/demo.txt) and the filters (NOTCH
   swept, COMB in tune under a riff with MORPH open to closed, FORMANT A to U and back:
   /home/claude/work/filterdemo/demo.txt).
-- 0.2.8-beta: ready, not published (main from 80ab6de: the effects; the docs and handoff after). Link:
-  https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.8-beta&target=main&title=UNDERTOW+0.2.8-beta&prerelease=1
-  A demo went to Andy as an MP3 (ORIGIN dry, then DIRT TUBE and HARD, PHASER, CHORUS, FLANGER, REVERB stabs, SQUASH
+- 0.2.8-beta (published 19 Dec; site commit bf3bf52, 09:47 UTC): the effects (main from 80ab6de). A demo went to Andy as an MP3 (ORIGIN dry, then DIRT TUBE and HARD, PHASER, CHORUS, FLANGER, REVERB stabs, SQUASH
   coming in on a held note, all together: rendered by /home/claude/work/fxdemo/demo.c, not the simulator, so every
   knob is exact).
+- 0.2.9-beta: ready, not published (main from 1a9c80b: the effects on both cores, REVERB at half rate; the docs
+  and handoff after). Link:
+  https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.9-beta&target=main&title=UNDERTOW+0.2.9-beta&prerelease=1
 - Pull before pushing after a release: site.yml pushes its own commit to main (a push from here is refused as not a
   fast-forward until rebased).
 
@@ -222,6 +224,8 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   SWARM 23 % on two (0.2.1: 27). ORIGIN is ~2 % above the estimate: a CPU page photo would show which row (the
   likeliest: control's remaining per-step work, ctl_pass being 2,990 instructions; or setup's word compare and
   flash misses). The mono half-band shared with the second core gave ~0.5 %.
+- 0.2.8 (19 Dec, CPU page photos, CORES 2, effects on): EFFECTS 21.4 % (ORIGIN) and 22.8 % (SWARM); below, "The
+  effects". Expected on 0.2.9 (estimate): ~15 % for both.
 - 0.2 (12 Dec): his SWARM 38-40 % with an LFO on DETUNE and WIDTH (+1 % at the LFO's peak); WOBBLE 32 %. WOBBLE's
   share, estimated: its 6 voices ~8 %, and ~22 % for a stereo LP24 chain: WIDTH above 0 runs SOFT, the ladder and
   the half-band for both channels (ORIGIN is mono at 13 % with 2 voices; SWARM's chain, LP12, ~16 % in stereo).
@@ -430,6 +434,32 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   lines below -90 dB, not zeroed). FX_DN (1e-18) into everything that feeds back, so no tail dies into denormals.
 - Mono voices run DIRT and the PHASER on one channel; CHORUS and REVERB make two; a stage going stereo copies the
   left's states to the right first (fx_prep). Scratch buffers are static (the audio interrupt's stack).
+- Andy's CPU page on 0.2.8-beta (19 Dec, 10:54, CORES 2, everything on, it seems): ORIGIN ALL 37.9 % (EFFECTS 21.4,
+  AMP 1.6, shaper/filter 6.4, control 4.9, oscillators 2.1, limiter 0.8, setup 0.4); SWARM ALL 47.1 % (EFFECTS 22.8,
+  AMP 2.1, oscillators 10.2, shaper/filter 6.4, control 4.2). The cost model (a float operation ~4.5 cycles) put
+  everything on in stereo at ~1,650 cycles a frame, ~20 %: the effects cost what their float operations say, and the
+  second core sat idle through them.
+- Since 1a9c80b the effects are on both cores: a channel's stage (a) DIRT and the PHASER, (b) CHORUS and SQUASH's
+  bands and their peaks a step (sq_split into sq_bd, sq_pk), then SQUASH's gains in the flash from both channels'
+  peaks (sq_gains: sq_g0, sq_dg a step), then (c) the gains on the bands (sq_apply), the CLEAN sub, LOW CUT and TILT;
+  with two channels the right's (a)+(b) (fx_job1, in the flash, calling the RAM's fx_a and fx_b) and (c) (fx_c) are
+  jobs, the left's done meanwhile; a dropped job brings back the right's sound (rk) and fxc[1] and is done on the
+  first core. CHORUS's line is safe to redo (each sample written before anything 13 back is read). With a mono voice
+  and CHORUS, (a) runs once on the left, then the right copies it. fx_out: SUB MONO, REVERB, LEVEL and the scope.
+  REVERB at 22.05 kHz (a 1-2-1 filter down, the outputs between samples up, a sample later; lines 107, 79, 199 /
+  389, 467, 547, 631; RV_OUT 0.5 as before): decay times as before (0.26, 0.73, 2.10 s at SIZE 0, 50, 100); its
+  own level on held notes (REVERB 100 less REVERB 0, so the dry's correlation with it doesn't count: the total
+  level misled a 3 dB make-up, taken out again) within 0.8 dB of 0.2.8's, SWARM at SIZE 100 1-1.7 dB under; a
+  pluck's tail the same to 3 kHz, 1.5-3 dB down at 3-9 kHz, 10 dB at 9-11; images of the half rate at 14-22 kHz
+  38 dB under its body (work/fx: meas wet, rvspec.py). DIRT where the last sample and this one are both
+  on the curve's flat: the flat itself, no divide. The model's estimate, everything on: SWARM's EFFECTS ~15 %
+  (from 22.8), ORIGIN's ~16 % (from 21.4). Kept in reserve: REVERB a block behind on the first core while the
+  second does the right's (a)+(b) (~1 %; not as a job: its lines aren't safe to redo without a copy of what a block
+  writes).
+- The device check on 1a9c80b: image 219,908 B; .ram_text 31,696 of 32,768 (552 B less than 0.2.8: SQUASH's gains
+  left it); RAM 74,292 B; pool 244,016 B; no helpers, no 64-bit multiply beside a load, no calls out. Per sample:
+  fx_a's DIRT 68 instructions, PHASER 33; fx_b's CHORUS 39, SQUASH's split 70; fx_c's gains on the bands 13, LOW
+  CUT 18, TILT 10; fx_out's SUB MONO 25, REVERB 213 a pair, LEVEL and the scope 47.
 - The pages (FX: COLOUR, SPACE, SQUASH, OUT, PG 18-21; VOICE, SETUP, CPU moved to 22-24): COLOUR's ALGORITHM is
   DIRT's kind, knobs DIRT, TONE, PHASER, RATE, drawn: DIRT's curve (dsp_dirt_view) and the PHASER's response
   (dsp_phaser_mag, moving with dv.ph_hz); SPACE's ALGORITHM CHORUS or FLANGER (K1's name follows), knobs CHORUS,
@@ -453,8 +483,9 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   them comes back after a power-on).
 
 ## Not done yet (next steps, in order)
-1. Andy publishes 0.2.8-beta (the effects) and tries them; the CPU page's EFFECTS row with them on, on ORIGIN and
-   SWARM, is their cost. Kept in reserve: a cheaper half-band (a polyphase IIR, ~1 % a channel, not the same bits);
+1. Andy publishes 0.2.9-beta and sends the CPU page again with the same effects on (ORIGIN and SWARM): EFFECTS
+   should read ~15 % (0.2.8: 21.4 and 22.8). If it doesn't, the row to look at is which share the wait hides:
+   the left's stages against the second core's (1.27x slower). Kept in reserve: a cheaper half-band (a polyphase IIR, ~1 % a channel, not the same bits);
    FOLD's loop spills (91 instructions; a leaner fold_F); RECT's aliasing at full (ADAA through a cubic clip); DIRT 2x
    oversampled; the packed RAM map (fm1.toml ram_layout = "packed": RAM code, data and pool in one 464 KB budget,
    Henri David's, used by Optimist) once more RAM code is needed.

@@ -5,8 +5,9 @@ voices, beat against each other; a sub and noise join them, a shaper and a filte
 envelope plays them. Two envelopes and two LFOs that you draw yourself move it all, through a mod matrix on the black
 keys. Every page draws what it controls, so you can see the beat, the filter and the shapes move as you play.
 
-This is **0.2.8**, the end of phase 3 (filth): the warps, the shapers, the filters NOTCH, COMB and FORMANT and now
-the effects (DIRT, PHASER, CHORUS and FLANGER, SQUASH, the EQ and REVERB) are in. Samples and PRINT come next.
+This is **0.2.9**, the end of phase 3 (filth): the warps, the shapers, the filters NOTCH, COMB and FORMANT and the
+effects (DIRT, PHASER, CHORUS and FLANGER, SQUASH, the EQ and REVERB) are in, the effects now shared between the
+FM-1's two cores. Samples and PRINT come next.
 
 ![PERFORM: ORIGIN's wave locked to the note, the beat ring at the top right, BEAT, DRIVE, CUTOFF and RES below](img/perform.png "PERFORM")
 
@@ -247,7 +248,7 @@ What the FM-1 is doing: **CPU** is the audio's load, **VOICE** the voice's own s
 keep the sound going, gives them back once there's room again, and **UNISON** shows how many it allows.
 
 The **CORES** line is 2 while the FM-1's second core shares the work: it plays about half of each oscillator's
-unison voices and the right channel's shaper and filter. **WAITS** beside it is how much of the time the first core
+unison voices and the right channel's shaper, filter and effects. **WAITS** beside it is how much of the time the first core
 spends waiting for the second to finish. Some FM-1s misread memory on their second core; if yours does, UNDERTOW
 carries on with one, sounding the same, and the line says 1 with the reason (2ND MISREAD, for instance) until you
 switch it off.
@@ -269,8 +270,8 @@ How the first core spends each block of 2.9 ms, part by part, as a share of that
 block's setup, the control (the movement, the oscillators' settings), the oscillators, the wait for the second
 core's voices, the shaper and filter, the wait for the second core's part of them (the right channel, or with WIDTH
 at 0 half of the filter that brings the sound down to 44.1 kHz), the amp, the effects, the block's end and the
-limiter. ALL is their sum, beside the CPU
-figure from SETUP. CORES is on K1 here too, so you can compare one core with two on the spot. With one core, the
+limiter. The effects row takes in the second core's part of them (the right channel's DIRT to TILT, while the first
+core does the left's). ALL is their sum, beside the CPU figure from SETUP. CORES is on K1 here too, so you can compare one core with two on the spot. With one core, the
 two waiting rows read **2ND HALF, HERE**: the second core's share, done by the first.
 
 ## Movement

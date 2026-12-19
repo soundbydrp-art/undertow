@@ -1293,7 +1293,7 @@ static const float SQ_RL[3] = {0.2f, 0.15f, 0.1f};   /* each band's release at T
 #define RV_N 2419u                       /* REVERB: three diffusers, four lines (samples at 22.05 kHz, all prime) */
 static const uint16_t RV_LEN[7] = {107, 79, 199, 389, 467, 547, 631};
 static const float RV_DG[3] = {0.75f, 0.75f, 0.625f};
-#define RV_OUT 0.71f                     /* its level out (REVERB 100: what goes in at full; 3 dB up at half rate) */
+#define RV_OUT 0.5f                      /* its level out (REVERB 100: what goes in at full) */
 
 typedef struct {                         /* the effects' settings for the block (worked out in the flash) */
     uint32_t on, dt;                     /* FX_*: the ones in; DIRT's ALGORITHM */
