@@ -65,22 +65,22 @@ wait 30
 expect page 7
 tap GLO
 wait 30
-expect page 18
+expect page 22
 tap GLO
 wait 30
-expect page 19
+expect page 23
 tap GLO
 wait 30
-expect page 20
+expect page 24
 turn SELECT 1
 wait 30
 expect page 0
 turn SELECT -1
 wait 30
-expect page 20
+expect page 24
 turn SELECT -1
 wait 30
-expect page 19
+expect page 23
 # a knob on PERFORM: CUTOFF; slowly, one detent a step
 tap HOME
 wait 30
@@ -288,7 +288,7 @@ expect note -1
 tap GLO
 tap GLO
 wait 30
-expect page 19
+expect page 23
 turn ALGO 2
 wait 30
 expect chan 2
@@ -307,7 +307,7 @@ expect chan 0
 tap GLO
 tap GLO
 wait 30
-expect page 18
+expect page 22
 turn K1 30 200
 wait 30
 expect glide 30
@@ -401,6 +401,98 @@ wait 30
 expect uni 8
 turn PRESET -1
 wait 30
+# the FX pages (FX opens COLOUR, then SPACE, SQUASH and OUT): each knob and ALGORITHM, the sound through all eight
+# effects (each in: 255), then all back as it was, the patch as saved
+tap FX
+wait 30
+expect page 18
+said COLOUR
+expect fx 0
+turn K1 30 100
+turn K2 -40 100
+turn K3 50 100
+turn K4 20 100
+turn ALGO 2
+wait 30
+said DIRT TUBE
+expect dirt 30
+expect tone -40
+expect phaser 50
+expect phrate 20
+expect dtype 2
+tap FX
+wait 30
+expect page 19
+turn K1 25 100
+turn K2 30 100
+turn K3 40 100
+turn K4 30 100
+turn ALGO 1
+wait 30
+said MODE FLANGER
+expect chorus 25
+expect crate 30
+expect reverb 40
+expect size 30
+expect cmode 1
+tap FX
+wait 30
+expect page 20
+expect squp 100
+expect sqdown 100
+turn K1 60 100
+turn K2 20 100
+turn K3 -20 100
+turn K4 -10 100
+wait 30
+expect sqdepth 60
+expect sqtime 20
+expect squp 80
+expect sqdown 90
+tap FX
+wait 30
+expect page 21
+turn K1 10 100
+turn K2 48 100
+turn K3 -25 100
+wait 30
+expect lowcut 10
+expect submono 48
+expect tilt -25
+key 7 down 100
+wait 400
+expect peak >100
+expect fx 255
+key 7 up
+wait 400
+tap FX
+wait 30
+expect page 18
+turn K1 -30 100
+turn K2 40 100
+turn K3 -50 100
+turn K4 -20 100
+turn ALGO -2
+tap FX
+turn K1 -25 100
+turn K2 -30 100
+turn K3 -40 100
+turn K4 -30 100
+turn ALGO -1
+tap FX
+turn K1 -60 100
+turn K2 -20 100
+turn K3 20 100
+turn K4 10 100
+tap FX
+turn K1 -10 100
+turn K2 -48 100
+turn K3 25 100
+wait 30
+expect page 21
+expect dirty 0
+wait 3000
+expect fx 0
 # the movement's pages: ENV opens AMP, then ENV 1 SHAPE, TIMING, ENV 2's; LFO the LFOs'; SEL MOD and MOD 2
 tap ENV
 wait 30
@@ -556,7 +648,7 @@ said 06 TECHSTEP
 tap GLO
 tap GLO
 wait 30
-expect page 19
+expect page 23
 expect cores 2
 turn K1 -1
 wait 30
@@ -581,7 +673,7 @@ tap HOME
 tap GLO
 tap GLO
 wait 30
-expect page 19
+expect page 23
 turn K1 1
 wait 30
 said TWO CORES AT THE NEXT START

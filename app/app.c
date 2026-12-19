@@ -517,13 +517,16 @@ static void guard_reset(void)            /* a patch change: every voice back, th
 
 /* ---------------------------------------------------------------------------------------------- the UI --- */
 enum { PG_PERFORM, PG_FILTER, PG_OSCA, PG_OSCB, PG_TUNE, PG_MIX, PG_SHAPER, PG_AMP, PG_ENV1S, PG_ENV1T, PG_ENV2S,
-       PG_ENV2T, PG_LFO1S, PG_LFO1T, PG_LFO2S, PG_LFO2T, PG_MOD, PG_MOD2, PG_VOICE, PG_SETUP, PG_CPU, NPAGE };
+       PG_ENV2T, PG_LFO1S, PG_LFO1T, PG_LFO2S, PG_LFO2T, PG_MOD, PG_MOD2, PG_COLOUR, PG_SPACE, PG_SQUASH, PG_OUT,
+       PG_VOICE, PG_SETUP, PG_CPU, NPAGE };
 static const char *const PAGE_NAME[NPAGE] = {"PERFORM", "FILTER", "OSC A", "OSC B", "TUNE", "MIX", "SHAPER", "AMP",
                                              "ENV 1 SHAPE", "ENV 1 TIMING", "ENV 2 SHAPE", "ENV 2 TIMING",
                                              "LFO 1 SHAPE", "LFO 1 TIMING", "LFO 2 SHAPE", "LFO 2 TIMING",
-                                             "MOD", "MOD 2", "VOICE", "SETUP", "CPU"};
+                                             "MOD", "MOD 2", "COLOUR", "SPACE", "SQUASH", "OUT", "VOICE", "SETUP",
+                                             "CPU"};
 static const uint8_t PAGE_BTN[NPAGE] = {B_HOME, B_HOME, B_EDIT, B_EDIT, B_EDIT, B_EDIT, B_EDIT, B_ENV, B_ENV, B_ENV,
-                                        B_ENV, B_ENV, B_LFO, B_LFO, B_LFO, B_LFO, B_SEL, B_SEL, B_GLO, B_GLO, B_GLO};
+                                        B_ENV, B_ENV, B_LFO, B_LFO, B_LFO, B_LFO, B_SEL, B_SEL, B_FX, B_FX, B_FX,
+                                        B_FX, B_GLO, B_GLO, B_GLO};
 
 static struct {
     uint8_t page;
@@ -634,7 +637,8 @@ static void speak(void)
 
 /* ----------------------------------------------------------------------------------------- the controls --- */
 enum { FM_DEAD, FM_NUM, FM_PCT, FM_BEAT, FM_CUTOFF, FM_ATTACK, FM_TIME, FM_GLIDE, FM_SEMI, FM_DETUNE, FM_ENUM,
-       FM_TUNE, FM_DRIVE, FM_SHAPE, FM_MORPH,
+       FM_TUNE, FM_DRIVE, FM_SHAPE, FM_MORPH, FM_SIGNED, FM_PRATE, FM_CRATE, FM_SIZE, FM_SQTIME, FM_LOWCUT,
+       FM_SUBMONO, FM_TILT,
        /* the movement's (move_ui.c): SHAPE's knobs, TIMING's values, a MOD depth */
        FM_SPOINT, FM_STIME, FM_SLEVEL, FM_SCURVE, FM_ELEN, FM_LRATE, FM_DIV, FM_RATIO, FM_SUS, FM_FADE, FM_PHASE,
        FM_MOD };
@@ -663,6 +667,8 @@ static const char *const SH_NAME[SH_N] = {"SOFT", "HARD", "FOLD", "TRIFOLD", "CH
 static const char *const PLACE_NAME[PL_N] = {"PRE", "POST"};
 static const char *const WARP_NAME[WP_N] = {"SYNC", "BEND", "PWM", "MIRROR", "QUANT", "PD", "FM", "RM"};
 static const char *const PHASE_NAME[PH_N] = {"FREE", "RESET", "RANDOM"};
+static const char *const DT_NAME[DT_N] = {"SOFT", "HARD", "TUBE"};
+static const char *const CM_NAME[CM_N] = {"CHORUS", "FLANGER"};
 
 static void ctl_set(ctl_t *c, const char *label, uint8_t fmt, int16_t lo, int16_t hi, void *p)
 {
@@ -728,6 +734,34 @@ static void controls(uint32_t page, ctl_t c[4])
         ctl_set(&c[1], "DECAY", FM_TIME, 0, 100, &P.d);
         ctl_set(&c[2], "SUSTAIN", FM_PCT, 0, 100, &P.s);
         ctl_set(&c[3], "RELEASE", FM_TIME, 0, 100, &P.r);
+        break;
+    case PG_COLOUR:
+        ctl_set(&c[0], "DIRT", FM_NUM, 0, 100, &P.dirt);
+        ctl_set(&c[1], "TONE", FM_SIGNED, -100, 100, &P.tone);
+        c[1].sgn = 1;
+        ctl_set(&c[2], "PHASER", FM_NUM, 0, 100, &P.phaser);
+        ctl_set(&c[3], "RATE", FM_PRATE, 0, 100, &P.phrate);
+        break;
+    case PG_SPACE:
+        ctl_set(&c[0], P.cmode == CM_FLANGER ? "FLANGER" : "CHORUS", FM_NUM, 0, 100, &P.chorus);
+        ctl_set(&c[1], "RATE", FM_CRATE, 0, 100, &P.crate);
+        ctl_set(&c[2], "REVERB", FM_NUM, 0, 100, &P.reverb);
+        ctl_set(&c[3], "SIZE", FM_SIZE, 0, 100, &P.size);
+        break;
+    case PG_SQUASH:
+        ctl_set(&c[0], "DEPTH", FM_PCT, 0, 100, &P.sqdepth);
+        ctl_set(&c[1], "TIME", FM_SQTIME, 0, 100, &P.sqtime);
+        ctl_set(&c[2], "UP", FM_PCT, 0, 100, &P.squp);   /* (kept as 100 - UP: 0.2.7's patches read all of it) */
+        c[2].inv = 1;
+        ctl_set(&c[3], "DOWN", FM_PCT, 0, 100, &P.sqdown);
+        c[3].inv = 1;
+        break;
+    case PG_OUT:
+        ctl_set(&c[0], "LOW CUT", FM_LOWCUT, 0, 100, &P.lowcut);
+        ctl_set(&c[1], "SUB MONO", FM_SUBMONO, 0, 100, &P.submono);
+        ctl_set(&c[2], "TILT", FM_TILT, -100, 100, &P.tilt);
+        c[2].sgn = 1;
+        ctl_set(&c[3], "LEVEL", FM_NUM, 0, 100, &P.level);
         break;
     case PG_VOICE:
         ctl_set(&c[0], "GLIDE", FM_GLIDE, 0, 100, &P.glide);
@@ -863,6 +897,30 @@ static void ctl_text(const ctl_t *c, char *v, const char **u)
             *u = "%";
         }
         break;
+    case FM_SIGNED:
+        if (x > 0) text_cat(v, "+");
+        int_text(x, v + (x > 0));
+        break;
+    case FM_PRATE: small_text(dsp_rate_hz((uint32_t)x), v); *u = "HZ"; break;
+    case FM_CRATE:                       /* (FLANGER's a third as fast) */
+        small_text(dsp_rate_hz((uint32_t)x) * (P.cmode == CM_FLANGER ? (1.0f / 3.0f) : 1.0f), v);
+        *u = "HZ";
+        break;
+    case FM_SIZE: time_text(dsp_size_s((uint32_t)x), v, u); break;   /* its decay */
+    case FM_SQTIME: time_text(0.15f * dsp_sqtime_x((uint32_t)x), v, u); break;   /* the mid band's release */
+    case FM_LOWCUT:
+    case FM_SUBMONO:
+        if (!x) text_cat(v, "OFF");
+        else hz_text(c->fmt == FM_LOWCUT ? dsp_lowcut_hz((uint32_t)x) : dsp_submono_hz((uint32_t)x), v, u);
+        break;
+    case FM_TILT:
+        if (!x) text_cat(v, "FLAT");
+        else {
+            if (x > 0) text_cat(v, "+");
+            fix_text(dsp_tilt_db(x), 1, v + (x > 0));
+            *u = "DB";
+        }
+        break;
     case FM_SHAPE:                       /* what SHAPE is for the ALGORITHM: CHEBY's harmonic, CRUSH's rate */
         if (P.shaper == SH_CHEBY) {
             text_cat(v, "H");
@@ -901,6 +959,10 @@ static void algo_info(uint32_t page, const char **label, const char **val)
     case PG_MIX: *label = "SUB"; *val = SUB_NAME[P.sub_wave]; break;
     case PG_AMP: *label = "CURVE"; *val = CURVE_NAME[P.curve]; break;
     case PG_VOICE: *label = "MODE"; *val = MODE_NAME[P.mode]; break;
+    case PG_COLOUR: *label = "DIRT"; *val = DT_NAME[P.dtype < DT_N ? P.dtype : 0]; break;
+    case PG_SPACE: *label = "MODE"; *val = CM_NAME[P.cmode < CM_N ? P.cmode : 0]; break;
+    case PG_SQUASH: *label = "THREE BANDS"; *val = "120 HZ, 2.5 KHZ"; break;
+    case PG_OUT: *label = "AFTER IT ALL"; *val = "EQ AND LEVEL"; break;
     case PG_SETUP: *label = "MIDI IN"; *val = CHAN_NAME[ses.chan]; break;
     case PG_CPU: *label = "EACH PART OF A BLOCK"; *val = "2.9 MS"; break;
     default: if (!move_algo_info(page, label, val)) { *label = ""; *val = ""; } break;
@@ -922,6 +984,8 @@ static void algo_turn(int32_t e)
     case PG_MIX: P.sub_wave = (uint8_t)clamp((int32_t)P.sub_wave + d, 0, SUB_N - 1); break;
     case PG_AMP: P.curve = (uint8_t)clamp((int32_t)P.curve + d, 0, EC_N - 1); break;
     case PG_VOICE: P.mode = (uint8_t)clamp((int32_t)P.mode + d, 0, VM_N - 1); break;
+    case PG_COLOUR: P.dtype = (uint8_t)clamp((int32_t)P.dtype + d, 0, DT_N - 1); break;
+    case PG_SPACE: P.cmode = (uint8_t)clamp((int32_t)P.cmode + d, 0, CM_N - 1); break;
     case PG_SETUP: ses.chan = (uint8_t)clamp((int32_t)ses.chan + d, 0, 16); break;
     default: break;
     }
@@ -1055,7 +1119,7 @@ static void input(void)
         }
         if (!(btn & bit) || (ui.btn & bit)) continue;
         switch (k) {
-        case B_HOME: case B_EDIT: case B_ENV: case B_LFO: case B_SEL: case B_GLO: page_button(k); break;
+        case B_HOME: case B_EDIT: case B_ENV: case B_LFO: case B_SEL: case B_GLO: case B_FX: page_button(k); break;
         case B_SAVE: ui.save_t = plat_ms() | 1u; ui.save_acted = 0; break;
         case B_PLAY:
             riff_want = (uint8_t)!riff_want;
@@ -1072,7 +1136,6 @@ static void input(void)
             ui.r_main = 1;
             break;
         }
-        case B_FX: app_say("FX", "COMING LATER"); break;
         case B_REC: app_say("PRINT", "COMING LATER"); break;
         default: app_say(k == B_ARP ? "ARP" : "SEQ", "FREE FOR LATER"); break;
         }
@@ -1105,7 +1168,7 @@ static void save_hold(uint32_t now)     /* SAVE held 1.2 s: the factory's versio
 static void lights(void)
 {
     uint32_t b = 1u << PAGE_BTN[ui.page], k = 0, mid = 0, dimk = 0;
-    uint32_t dim = 1u << B_HOME | 1u << B_EDIT | 1u << B_ENV | 1u << B_LFO | 1u << B_SEL | 1u << B_GLO;
+    uint32_t dim = 1u << B_HOME | 1u << B_EDIT | 1u << B_ENV | 1u << B_LFO | 1u << B_SEL | 1u << B_GLO | 1u << B_FX;
     int32_t held = dv.held, key = held - 53 - 12 * ses.oct;
     if (dirty()) b |= 1u << B_SAVE;
     if (riff_want) b |= LED_PLAY_GREEN;
@@ -1786,19 +1849,19 @@ static void pct1(float x, char *b)
  * over ~0.2 s: what the first core does, and how long it waits for the second */
 static void draw_cpu(uint16_t ac)
 {
-    static const char *const PART[10] = {"EVENTS, MIDI", "SETUP", "CONTROL", "OSCILLATORS", "  WAITING FOR 2ND",
-                                         "SHAPER, FILTER", "  WAITING FOR 2ND", "OUTPUT", "END", "LIMITER"};
+    static const char *const PART[11] = {"EVENTS, MIDI", "SETUP", "CONTROL", "OSCILLATORS", "  WAITING FOR 2ND",
+                                         "SHAPER, FILTER", "  WAITING FOR 2ND", "AMP", "EFFECTS", "END", "LIMITER"};
     char t[24], b[12];
-    float v[10], sum = 0.0f;
+    float v[11], sum = 0.0f;
     uint32_t i;
     int32_t y, w;
     int two = two_cores && plat_cpu2_on();   /* (one core: the second's half is done here, after the first's) */
     v[0] = prof_ev;
     for (i = 0; i < DSP_PR_N; i++) v[1u + i] = dv.prof[i];
-    v[9] = prof_lim;
+    v[10] = prof_lim;
     chip(ac);
-    for (i = 0; i < 10u; i++) {
-        y = 34 + (int32_t)i * 11;
+    for (i = 0; i < 11u; i++) {
+        y = 33 + (int32_t)i * 10;
         cv_text(10, y, &FONT_T, (i == 4u || i == 6u) && !two ? "  2ND HALF, HERE" : PART[i],
                 i == 4u || i == 6u ? UC_LBL : UC_TXT);
         pct1(v[i], t);
@@ -1817,7 +1880,7 @@ static void draw_cpu(uint16_t ac)
     int_text((int32_t)plat_cpu_pct(), b);
     text_cat(t, b);
     text_cat(t, "%");
-    cv_text(10, 34 + 10 * 11 + 3, &FONT_T, t, ac);
+    cv_text(10, 33 + 11 * 10 + 3, &FONT_T, t, ac);
 }
 
 static const char *const CORE_WHY[6] = {"", "2ND MISREAD", "2ND LATE", "2ND BARRED", "2ND FAULTED", "2ND SILENT"};
@@ -1865,12 +1928,223 @@ static void draw_setup(uint16_t ac)
     text_r(230, 151, &FONT_T, "UNDERTOW " APP_VERSION, UC_LBL);
 }
 
+/* ------------------------------------------------------------------------------------------ the FX pages --- */
+#define UC_PULL RGB(255, 120, 100)       /* SQUASH pulling a band down (lifting it: the accent) */
+
+static int fx_live(uint32_t bit, uint32_t knob, uint32_t dest)   /* an effect in: its knob up, or the matrix moving it */
+{
+    return knob || (dest < D_N && (dv.moved >> dest & 1u)) || (dv.fx & bit);
+}
+
+/* a frequency's x across a panel x0..x0+w (20 Hz .. 20 kHz) */
+static int32_t fpx(float f, int32_t x0, int32_t w) { return x0 + iround(fm_log2f(f / 20.0f) / 9.9657843f * (float)w); }
+static float pxf(int32_t x, int32_t x0, int32_t w) { return 20.0f * fm_exp2f((float)(x - x0) / (float)w * 9.9657843f); }
+
+static void panel_off(int32_t cx, int32_t y, const char *what)   /* "DIRT 0: OFF", dim, in the middle of a panel */
+{
+    char t[24];
+    t[0] = 0;
+    text_cat(t, what);
+    text_cat(t, " 0: OFF");
+    text_c(cx, y, &FONT_T, t, UC_DEAD);
+}
+
+/* COLOUR: DIRT's curve (in across, out up: the sound's usual peak at the ticks), and the PHASER's response as it
+ * sweeps */
+static const char *const DT_SAYS[DT_N] = {"A SMOOTH CLIP", "CLIPPED FLAT", "EVEN HARMONICS"};
+static void draw_colour(uint16_t ac)
+{
+    enum { X0 = 14, W = 92, YC = 92, H = 44, PX = 130, PW = 100, PT = 48, PB = 136 };
+    static float xi[W], yo[W];
+    int32_t c, py = 0, x;
+    int dirt = fx_live(1u, P.dirt, D_DIRT), ph = fx_live(2u, P.phaser, D_PHASER);
+    uint16_t dim = blend(ac, UC_BG, 70);
+    char t[24];
+    chip(ac);
+    text_r(230, 7, &FONT_XS, DT_SAYS[P.dtype < DT_N ? P.dtype : 0], UC_LBL);
+    t[0] = 0;
+    text_cat(t, P.tone < 0 ? "TONE: DARKER" : P.tone > 0 ? "TONE: BRIGHTER" : "TONE: FLAT");
+    text_r(230, 20, &FONT_XS, t, UC_LBL);
+    cv_rect(X0, YC, W, 1, UC_GRID2);                 /* DIRT */
+    cv_rect(X0 + W / 2, YC - H, 1, 2 * H + 1, UC_GRID2);
+    for (c = 0; c < W; c += 4) cv_rect(X0 + c, YC - (2 * c - (W - 1)) * H / (W - 1), 1, 1, UC_LBL);
+    cv_rect(X0 + W / 4, YC - 3, 1, 7, UC_LBL);      /* (the usual peak, each way) */
+    cv_rect(X0 + 3 * W / 4, YC - 3, 1, 7, UC_LBL);
+    for (c = 0; c < W; c++) xi[c] = 0.8f * (float)(2 * c - (W - 1)) / (float)(W - 1);
+    dsp_dirt_view(xi, yo, W);
+    for (c = 0; c < W; c++) {
+        int32_t y = YC - iround(fm_clampf(yo[c] / 0.8f, -1.0f, 1.0f) * (float)H);
+        if (c) {
+            cv_line(X0 + c - 1, py, X0 + c, y, dirt ? ac : UC_DEAD);
+            cv_line(X0 + c - 1, py + 1, X0 + c, y + 1, dirt ? ac : UC_DEAD);
+        }
+        py = y;
+    }
+    if (dirt) text_c(X0 + W / 2, PB + 8, &FONT_T, "DIRT", UC_LBL);
+    else panel_off(X0 + W / 2, PB + 8, "DIRT");
+    for (c = 0; c < 4; c++) {                        /* PHASER: 0 dB and -12, -24 */
+        cv_rect(PX, PT + c * (PB - PT) / 3, PW, 1, c ? UC_GRID : UC_GRID2);
+    }
+    cv_rect(fpx(100.0f, PX, PW), PT, 1, PB - PT, UC_GRID);
+    cv_rect(fpx(1000.0f, PX, PW), PT, 1, PB - PT, UC_GRID);
+    cv_rect(fpx(10000.0f, PX, PW), PT, 1, PB - PT, UC_GRID);
+    for (x = PX; x < PX + PW; x++) {
+        float m = ph ? dsp_phaser_mag(pxf(x, PX, PW)) : 1.0f;
+        float db = fm_clampf(20.0f * fm_log2f(fm_maxf(m, 1e-4f)) * 0.30103f, -36.0f, 0.0f);
+        int32_t y = PT + iround(-db / 36.0f * (float)(PB - PT));
+        cv_rect(x, y, 1, PB - y, ph ? blend(ac, UC_BG, 38) : UC_GRID);
+        if (x > PX) cv_line(x - 1, py, x, y, ph ? ac : UC_DEAD);
+        py = y;
+    }
+    if (ph) {
+        vdash(clamp(fpx(dv.ph_hz, PX, PW), PX, PX + PW - 1), PT, PB, dim);
+        text_c(PX + PW / 2, PB + 8, &FONT_T, "PHASER", UC_LBL);
+    } else panel_off(PX + PW / 2, PB + 8, "PHASER");
+}
+
+/* SPACE: CHORUS's (or FLANGER's) two taps on their delay line, left and right, and the REVERB's decay */
+static void draw_space(uint16_t ac)
+{
+    enum { X0 = 16, W = 92, PX = 130, PW = 100, PT = 52, PB = 136 };
+    int ch = fx_live(4u, P.chorus, D_N), rv = fx_live(128u, P.reverb, D_REVERB), fl = P.cmode == CM_FLANGER;
+    float span = fl ? 5.0f : 20.0f, rt = dsp_size_s(P.size);
+    int32_t c, y, x;
+    char t[24], b[12];
+    const char *u;
+    chip(ac);
+    text_r(230, 7, &FONT_XS, fl ? "A SWEPT COMB, FED BACK" : "TWO VOICES, LEFT AND RIGHT", UC_LBL);
+    text_r(230, 20, &FONT_XS, "THE BASS STAYS PUT", UC_LBL);
+    for (c = 0; c < 2; c++) {                        /* the taps: where each is now, ms */
+        float ms = ch ? fm_clampf(dv.ch_ms[c], 0.0f, span) : (fl ? 1.1f : 12.0f);
+        uint16_t col = c ? UC_LAV : UC_TEAL;
+        y = 76 + c * 30;
+        cv_rect(X0, y, W, 1, UC_GRID2);
+        cv_text(X0 - 10, y - 4, &FONT_T, c ? "R" : "L", UC_LBL);
+        x = X0 + iround(ms / span * (float)W);
+        if (ch) {
+            disc(x, y, 5, blend(col, UC_BG, 70));
+            disc(x, y, 3, col);
+        } else disc(x, y, 3, UC_DEAD);
+    }
+    cv_text(X0, 120, &FONT_T, "0", UC_LBL);
+    int_text((int32_t)span, t);
+    text_cat(t, " MS");
+    text_r(X0 + W, 120, &FONT_T, t, UC_LBL);
+    if (ch) text_c(X0 + W / 2, PB + 8, &FONT_T, fl ? "FLANGER" : "CHORUS", UC_LBL);
+    else panel_off(X0 + W / 2, PB + 8, fl ? "FLANGER" : "CHORUS");
+    cv_rect(PX, PT, 1, PB - PT, UC_GRID2);           /* REVERB: its level falling 60 dB in SIZE's time (3 s across) */
+    cv_rect(PX, PB, PW, 1, UC_GRID2);
+    x = PX + iround(fm_minf(rt / 3.0f, 1.0f) * (float)PW);
+    for (c = PX + 1; c < x && c < PX + PW; c++) {
+        int32_t h = (PB - PT) - iround((float)(c - PX) / (float)(x - PX) * (float)(PB - PT));
+        cv_rect(c, PB - h, 1, h, rv ? blend(ac, UC_BG, 38) : UC_GRID);
+    }
+    cv_line(PX, PT, x, PB, rv ? ac : UC_DEAD);
+    if (rv && dv.rv_pk > 0.0005f) {                  /* what rings now */
+        float db = fm_clampf(20.0f * fm_log2f(dv.rv_pk) * 0.30103f + 12.0f, -60.0f, 0.0f);
+        disc(PX + 4, PT + iround(-db / 60.0f * (float)(PB - PT)), 3, UC_TXT);
+    }
+    time_text(rt, b, &u);
+    t[0] = 0;
+    text_cat(t, "DECAY ");
+    text_cat(t, b);
+    text_cat(t, " ");
+    text_cat(t, u);
+    text_r(PX + PW, PT - 12, &FONT_T, t, rv ? UC_TXT : UC_DEAD);
+    if (rv) text_c(PX + PW / 2, PB + 8, &FONT_T, "REVERB", UC_LBL);
+    else panel_off(PX + PW / 2, PB + 8, "REVERB");
+}
+
+/* SQUASH: the three bands' meters: each one's level coming in, and an arrow to where its gain takes it (up: lifted,
+ * down: pulled); the levels it pulls down above and lifts below, dashed */
+static void draw_squash(uint16_t ac)
+{
+    static const char *const BAND[3] = {"LOW", "MID", "HIGH"};
+    enum { TOP = 40, BOT = 136 };                    /* 0 dB .. -60 dB */
+    int on = fx_live(8u, P.sqdepth, D_SQUASH);
+    uint32_t b;
+    char t[12];
+    chip(ac);
+    hdash(20, 220, TOP + iround(30.0f / 60.0f * (float)(BOT - TOP)), UC_GRID2);
+    hdash(20, 220, TOP + iround(42.0f / 60.0f * (float)(BOT - TOP)), UC_GRID2);
+    text_r(236, TOP + iround(30.0f / 60.0f * (float)(BOT - TOP)) - 10, &FONT_T, "DOWN", UC_LBL);
+    text_r(236, TOP + iround(42.0f / 60.0f * (float)(BOT - TOP)) + 3, &FONT_T, "UP", UC_LBL);
+    for (b = 0; b < 3u; b++) {
+        int32_t x = 34 + (int32_t)b * 62, w = 34;
+        float in = on ? fm_clampf(dv.sq_lv[b], -60.0f, 0.0f) : -60.0f;
+        float gn = on ? dv.sq_gn[b] : 0.0f, out = fm_clampf(in + gn, -60.0f, 0.0f);
+        int32_t yi = TOP + iround(-in / 60.0f * (float)(BOT - TOP)), yo = TOP + iround(-out / 60.0f * (float)(BOT - TOP));
+        uint16_t col = gn >= 0.0f ? ac : UC_PULL;
+        cv_rect(x, TOP, w, BOT - TOP, UC_GRID);
+        cv_rect(x, yi, w, BOT - yi, blend(UC_SEC, UC_BG, 60));
+        if (on && in > -59.0f) {
+            int32_t ax = x + w / 2, d = yo < yi ? 1 : -1, k;
+            cv_rect(ax - 1, yo < yi ? yo : yi, 3, (yo < yi ? yi - yo : yo - yi) + 1, col);
+            for (k = 0; k < 5; k++) cv_rect(ax - k, yo + d * k, 2 * k + 1, 1, col);   /* the arrow's head */
+            cv_rect(x, yo, w, 2, col);
+            t[0] = gn >= 0.0f ? '+' : '-';
+            int_text(iround(fm_fabsf(gn)), t + 1);
+            text_c(x + w / 2, TOP - 13, &FONT_XS, t, col);
+        }
+        text_c(x + w / 2, BOT + 5, &FONT_T, BAND[b], UC_LBL);
+    }
+    if (!on) panel_off(120, 82, "DEPTH");
+}
+
+/* OUT: LOW CUT and TILT together, the part SUB MONO centres shaded, LEVEL and the peak going out */
+static void draw_out(uint16_t ac)
+{
+    const int32_t top = 40, bot = 136, mid = (top + bot) / 2;   /* +12 .. -12 dB */
+    int32_t x, px = 0, py = 0;
+    char t[32], b[12];
+    const char *u;
+    chip(ac);
+    if (P.submono) {
+        float f = dsp_submono_hz(P.submono);
+        int32_t xm = clamp(x_of_f(f), 10, 229);
+        cv_rect(10, top, xm - 10, bot - top, blend(UC_LAV, UC_BG, 28));
+        hz_text(f, b, &u);
+        t[0] = 0;
+        text_cat(t, "MONO BELOW ");
+        text_cat(t, b);
+        text_cat(t, " ");
+        text_cat(t, u);
+        cv_text(12, top + 2, &FONT_T, t, UC_LAV);
+    }
+    cv_rect(10, mid, 220, 1, UC_GRID2);
+    cv_rect(x_of_f(100.0f), top, 1, bot - top, UC_GRID);
+    cv_rect(x_of_f(1000.0f), top, 1, bot - top, UC_GRID);
+    cv_rect(x_of_f(10000.0f), top, 1, bot - top, UC_GRID);
+    text_c(x_of_f(100.0f), bot + 4, &FONT_T, "100", UC_LBL);
+    text_c(x_of_f(1000.0f), bot + 4, &FONT_T, "1K", UC_LBL);
+    text_c(x_of_f(10000.0f), bot + 4, &FONT_T, "10K", UC_LBL);
+    for (x = 10; x < 230; x++) {
+        float m = dsp_eq_mag(fx_of(x)), db = fm_clampf(20.0f * fm_log2f(fm_maxf(m, 1e-4f)) * 0.30103f, -12.0f, 12.0f);
+        int32_t y = mid - iround(db / 12.0f * (float)(bot - mid));
+        cv_rect(x, y < mid ? y : mid, 1, (y < mid ? mid - y : y - mid) + 1, blend(ac, UC_BG, 38));
+        if (x > 10) {
+            cv_line(px, py, x, y, ac);
+            cv_line(px, py + 1, x, y + 1, ac);
+        }
+        px = x;
+        py = y;
+    }
+    t[0] = 0;
+    text_cat(t, "PEAK OUT ");
+    if (dv.peak > 0.00001f) {
+        fix_text(20.0f * fm_log2f(dv.peak) * 0.30103f, 1, b);
+        text_cat(t, b);
+        text_cat(t, " DB");
+    } else text_cat(t, "-");
+    text_r(230, 7, &FONT_XS, t, UC_LBL);
+}
+
 #include "move_ui.c"
 
 static int animated(void)                 /* the pages that move with the sound */
 {
     return ui.page == PG_PERFORM || ui.page == PG_TUNE || ui.page == PG_FILTER || ui.page == PG_SETUP ||
-           ui.page == PG_CPU || ui.page == PG_SHAPER ||
+           ui.page == PG_CPU || ui.page == PG_SHAPER || (ui.page >= PG_COLOUR && ui.page <= PG_OUT) ||
            (ui.page == PG_AMP && dv.stage != ST_IDLE) || ui.page == PG_VOICE || page_g(ui.page) >= 0 ||
            page_mod(ui.page) ||
            (ui.page == PG_OSCA && (dv.moved & (1u << D_WARP | 1u << D_WARP_A))) ||   /* (a WARP the matrix moves) */
@@ -1893,6 +2167,10 @@ static void draw_main(void)
     case PG_VOICE: draw_voice(ac); break;
     case PG_SETUP: draw_setup(ac); break;
     case PG_CPU: draw_cpu(ac); break;
+    case PG_COLOUR: draw_colour(ac); break;
+    case PG_SPACE: draw_space(ac); break;
+    case PG_SQUASH: draw_squash(ac); break;
+    case PG_OUT: draw_out(ac); break;
     default: move_draw(); break;
     }
     cv_blit(0, MAIN_Y);
@@ -2022,6 +2300,25 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "shmix")) *got = 100 - P.shdry;   /* SHAPER MIX */
     else if (!strcmp(what, "place")) *got = P.place;
     else if (!strcmp(what, "shin")) *got = iround(dsp_shaper_in() * 1000.0f);   /* the peak into it, x 1000 */
+    else if (!strcmp(what, "dirt")) *got = P.dirt;
+    else if (!strcmp(what, "dtype")) *got = P.dtype;
+    else if (!strcmp(what, "tone")) *got = P.tone;
+    else if (!strcmp(what, "phaser")) *got = P.phaser;
+    else if (!strcmp(what, "phrate")) *got = P.phrate;
+    else if (!strcmp(what, "chorus")) *got = P.chorus;
+    else if (!strcmp(what, "cmode")) *got = P.cmode;
+    else if (!strcmp(what, "crate")) *got = P.crate;
+    else if (!strcmp(what, "reverb")) *got = P.reverb;
+    else if (!strcmp(what, "size")) *got = P.size;
+    else if (!strcmp(what, "sqdepth")) *got = P.sqdepth;
+    else if (!strcmp(what, "sqtime")) *got = P.sqtime;
+    else if (!strcmp(what, "squp")) *got = 100 - P.squp;   /* UP */
+    else if (!strcmp(what, "sqdown")) *got = 100 - P.sqdown;   /* DOWN */
+    else if (!strcmp(what, "lowcut")) *got = P.lowcut;
+    else if (!strcmp(what, "submono")) *got = P.submono;
+    else if (!strcmp(what, "tilt")) *got = P.tilt;
+    else if (!strcmp(what, "level")) *got = P.level;
+    else if (!strcmp(what, "fx")) *got = (int)dv.fx;   /* the effects in: 1 DIRT .. 128 REVERB */
     else if (!strcmp(what, "mode")) *got = P.mode;
     else if (!strcmp(what, "glide")) *got = P.glide;
     else if (!strcmp(what, "chan")) *got = ses.chan;
