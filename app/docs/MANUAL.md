@@ -5,8 +5,8 @@ voices, beat against each other; a sub and noise join them, a shaper and a filte
 envelope plays them. Two envelopes and two LFOs that you draw yourself move it all, through a mod matrix on the black
 keys. Every page draws what it controls, so you can see the beat, the filter and the shapes move as you play.
 
-This is **0.2.7**, part way through phase 3 (filth): the warps, the shapers and the filters NOTCH, COMB and FORMANT
-are in. The effects, samples and PRINT come in the next builds; their knobs show a dash until then.
+This is **0.2.8**, the end of phase 3 (filth): the warps, the shapers, the filters NOTCH, COMB and FORMANT and now
+the effects (DIRT, PHASER, CHORUS and FLANGER, SQUASH, the EQ and REVERB) are in. Samples and PRINT come next.
 
 ![PERFORM: ORIGIN's wave locked to the note, the beat ring at the top right, BEAT, DRIVE, CUTOFF and RES below](img/perform.png "PERFORM")
 
@@ -19,7 +19,8 @@ Every page has the same frame:
 - **The middle**: what the page controls, live. Top left, under a small label, is the kind ALGORITHM picks on
   this page.
 - **The footer**: K1 to K4, left to right. Each cell shows the knob's name, its value with its unit, and a bar for
-  where it sits in its range. The cell lights while you turn it. A dash means the knob arrives in a later build.
+  where it sits in its range. The cell lights while you turn it. A dash means the knob does nothing on this page as
+  it's set (MORPH on a filter that has none, for instance).
 
 ## The controls
 
@@ -29,7 +30,7 @@ One rule runs the panel: **SELECT** picks the page, **ALGORITHM** picks the kind
 | Control | What it does |
 | --- | --- |
 | SELECT | Steps through every page in turn |
-| ALGORITHM | The page's kind: the shaper, the filter type, the wave, the sub, the curve, a stock shape, the timing's mode, the destination |
+| ALGORITHM | The page's kind: the shaper, the filter type, the wave, the sub, the curve, a stock shape, the timing's mode, the destination, DIRT's kind, CHORUS or FLANGER |
 | PRESETS | The next or previous patch (unsaved changes to the patch you leave are dropped) |
 | K1–K4 | The four values in the footer. Turn slowly for single steps, quickly to move further |
 | HOME | PERFORM, then FILTER |
@@ -38,13 +39,14 @@ One rule runs the panel: **SELECT** picks the page, **ALGORITHM** picks the kind
 | LFO | LFO 1 SHAPE, then LFO 1 TIMING, LFO 2 SHAPE and LFO 2 TIMING |
 | SEL | MOD, then MOD 2 |
 | SEL, held, and a black key | MOD with that key's destination, from any page |
+| FX | COLOUR, then SPACE, SQUASH and OUT |
 | GLO | VOICE, then SETUP and CPU |
 | SAVE | Saves the patch (with its shapes and matrix) and the settings. Lit while there's something to save |
 | SAVE, held | Brings back the factory version of the patch (not saved until you press SAVE) |
 | PLAY | Plays a two-bar bassline in the patch, round and round, until you press it again |
 | OCT− / OCT+ | Moves the keys by an octave, from three down to one up |
 
-The other buttons (FX, REC, ARP, SEQ) say what they'll do and that it's coming.
+The other buttons (REC, ARP, SEQ) say what they'll do and that it's coming.
 
 ## Playing
 
@@ -266,7 +268,8 @@ up to 50 cents.
 How the first core spends each block of 2.9 ms, part by part, as a share of that time: the events and MIDI, the
 block's setup, the control (the movement, the oscillators' settings), the oscillators, the wait for the second
 core's voices, the shaper and filter, the wait for the second core's part of them (the right channel, or with WIDTH
-at 0 half of the filter that brings the sound down to 44.1 kHz), the output, the block's end and the limiter. ALL is their sum, beside the CPU
+at 0 half of the filter that brings the sound down to 44.1 kHz), the amp, the effects, the block's end and the
+limiter. ALL is their sum, beside the CPU
 figure from SETUP. CORES is on K1 here too, so you can compare one core with two on the spot. With one core, the
 two waiting rows read **2ND HALF, HERE**: the second core's share, done by the first.
 
@@ -401,9 +404,11 @@ Every destination, with what +100 does:
 | OUTPUT | LEVEL | Twice as loud; −100 silent |
 | OUTPUT | PAN | Hard right; −100 hard left |
 | LFOS | LFO 1 RATE, LFO 2 RATE | Sixteen times as fast; −100 sixteen times as slow |
+| FX | DIRT, PHASER, SQUASH, REVERB | The knob's whole range (SQUASH: its DEPTH; REVERB: how much goes in) |
 
-A negative depth moves the other way. WAVE A, WAVE B, DIRT, PHASER, SQUASH and REVERB are in the list already and say
-IN A LATER BUILD; they come with the next builds.
+A negative depth moves the other way. An effect the matrix moves is in even with its knob at 0, so an envelope can
+bring it in and take it out: ENV 1 drawn as a PLUCK on REVERB throws each note's start into the room. WAVE A and WAVE B are in the
+list already and say IN A LATER BUILD; they come with the samples.
 
 ![MOD 2: WOBBLE's LFO 1 RATE, with the mod wheel on it at +50](img/mod2.png "MOD 2")
 
@@ -414,6 +419,80 @@ IN A LATER BUILD; they come with the next builds.
   from MIDI, whichever is more.
 - **WHEEL**: the mod wheel, MIDI CC1.
 - **KEY**: the note played. It's 0 at C2, full four octaves up and full negative four octaves down.
+
+## Effects (FX)
+
+After the amp the sound runs through **DIRT**, the **PHASER**, **CHORUS** (or FLANGER) and **SQUASH**. A CLEAN sub
+joins there, so the effects never smear it; then **LOW CUT**, **TILT**, **SUB MONO** and **REVERB**, and last LEVEL,
+PAN and the limiter. Each effect is off at 0 and costs nothing there; turn it up and it comes in smoothly. Patches
+saved before 0.2.8 load with every effect off, sounding as they did.
+
+### COLOUR (FX)
+
+![COLOUR: TUBE DIRT at 45, a little darker, and the PHASER at 70 mid-sweep](img/colour.png "COLOUR")
+
+| ALGORITHM | K1 | K2 | K3 | K4 |
+| --- | --- | --- | --- | --- |
+| SOFT, HARD or TUBE | DIRT | TONE | PHASER | RATE |
+
+**DIRT** is a last drive after the filter and the amp, up to 36 dB into its curve: **SOFT** a smooth clip,
+**HARD** flat-topped, **TUBE** with its bottom half clipping later, for even harmonics. Because it comes after the
+amp, a note gets cleaner as it dies away. The level stays about the same as you turn it, within a couple of dB.
+**TONE** is DIRT's own filter: turned down it darkens (a low-pass from 18 kHz down to 700 Hz), turned up it
+brightens (a shelf above 1.5 kHz, up to +6 dB); at 0 it's flat. The curve on the left is the one the sound goes
+through now, with ticks where a voice usually peaks.
+
+The **PHASER** is six allpass stages swept between 300 Hz and 4.8 kHz: the slow sweep under many jungle Reeses. Its
+knob sets how deep the notches go; **RATE** runs from one sweep in ten seconds to ten a second. The curve on the
+right is its response, moving as it sweeps.
+
+### SPACE (FX, again)
+
+![SPACE: CHORUS at 40, its two taps left and right, and a REVERB at SIZE 40](img/space.png "SPACE")
+
+| ALGORITHM | K1 | K2 | K3 | K4 |
+| --- | --- | --- | --- | --- |
+| CHORUS or FLANGER | CHORUS (or FLANGER) | RATE | REVERB | SIZE |
+
+**CHORUS** adds two moving copies, one each side, for width. **FLANGER** swaps them for a short delay swept
+between 0.3 and 4 ms and fed back on itself: the jet sweep. Both leave the bass alone: only what's above 150 Hz is
+copied, so the low end stays centred and solid. **RATE** sets their sweep (FLANGER's runs a third as fast). The two
+dots are the taps, left and right, moving.
+
+**REVERB** is a small room, fed only from above 200 Hz so the sub stays dry. Its knob sets how much goes in, so turning
+it down lets the tail ring out rather than cutting it. **SIZE** sets how long the room rings, from a quarter of a
+second to two and a half; bigger rooms are darker. The slope on the right falls 60 dB in that time.
+
+### SQUASH (FX, third press)
+
+![SQUASH: a held Reese, the low and mid bands pulled down, the highs lifted](img/squash.png "SQUASH")
+
+| ALGORITHM | K1 | K2 | K3 | K4 |
+| --- | --- | --- | --- | --- |
+| none | DEPTH | TIME | UP | DOWN |
+
+Three-band compression, split at 120 Hz and 2.5 kHz, that pulls loud bands down and lifts quiet ones up: the
+over-the-top sheen of neuro. Each band is pulled down above −30 dB (66:1) and lifted below −42 dB (4:1, up to 24 dB),
+then made up. **DEPTH** is how much of that you hear; **TIME** how fast the bands let go once they've been pulled
+down (from the mid band's 150 ms up to 1.2 s: slower is smoother); **UP** and **DOWN** set how much of the lifting
+and of the pulling down it does. Each meter is a band's level coming in, with an arrow to where its gain takes it:
+up for lifted, down (red) for pulled down. The dashed lines are where it pulls down and where it lifts.
+
+SQUASH brings up everything quiet, the fizz above a low filter included, so it's at its best on a sound with
+something up there to bring out.
+
+### OUT (FX, fourth press)
+
+![OUT: LOW CUT at 44 Hz, SUB MONO below 121 Hz, a little TILT up](img/out.png "OUT")
+
+| ALGORITHM | K1 | K2 | K3 | K4 |
+| --- | --- | --- | --- | --- |
+| none | LOW CUT | SUB MONO | TILT | LEVEL |
+
+**LOW CUT** takes out what's below it (12 dB an octave, 20 Hz to 1 kHz; OFF at 0). **SUB MONO** puts everything
+below its frequency in the middle (40 to 400 Hz; 120 Hz is about 48), so a wide Reese stays mono where club systems
+need it. **TILT** leans the sound darker or brighter about 700 Hz, up to 6 dB each way. **LEVEL** is the patch's
+volume. The curve is LOW CUT and TILT together; the shaded part is what SUB MONO centres.
 
 ## Patches
 
@@ -438,8 +517,9 @@ bring back the factory version; it isn't saved until you press SAVE again, so tu
 your saved one back. SAVE also keeps the octave, the MIDI channel, BPM, PRESSURE, TUNE and the patch you're on for
 the next time you switch on.
 
-Patches you saved in 0.1 come across as they were, with no movement, and patches saved in 0.2 to 0.2.6 with the
-shaper as it was (SHAPE 0, MIX 100 %, PRE); a patch you never saved plays the new factory version.
+Patches you saved in 0.1 come across as they were, with no movement, patches saved in 0.2 to 0.2.6 with the
+shaper as it was (SHAPE 0, MIX 100 %, PRE), and patches saved in 0.2.7 with the effects off; a patch you never saved
+plays the new factory version.
 
 ## MIDI
 
@@ -457,7 +537,7 @@ chop, comes in a later build.
 
 ## Coming next
 
-- **Filth**, the rest of it: DIRT, PHASER, CHORUS, SQUASH, EQ and REVERB, with the patches that need them.
+- **The filthy patches**: RAVE, GROWL, TALKER, METAL TUBE, SYNC TEAR, BITE, NEURO and FILTH, made with the effects.
 - **Samples and PRINT**: maths waves, single cycles, wavetables and samples as oscillators; PRINT for the MPC.
 
 UNDERTOW is built on fm1-base by Charles Vestal and felucca-bsp, from Felucca by Leo Kuroshita, Hügelton

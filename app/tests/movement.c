@@ -292,6 +292,70 @@ int main(void)
     dsp_all_off();
     for (i = 0; i < 100; i++) block();
 
+    /* --- the effects the matrix moves, their knobs at 0: ENV 1 (held at 0.6) brings each in */
+    patch_plain();
+    dsp_note_on(45, 100);                /* A2: a sine at 110 Hz */
+    for (i = 0; i < 60; i++) block();
+    {
+        float pk = 0.0f;
+        double s2 = 0.0;
+        int j;
+        P.mod[D_DIRT][SRC_ENV1] = 100;   /* DIRT 0.6: 22 dB into the curve, the sine near a square */
+        for (i = 0; i < 40; i++) block();
+        for (i = 0; i < 100; i++) {
+            block();
+            for (j = 0; j < 128; j++) {
+                s2 += (double)L[j] * L[j];
+                if (fabsf(L[j]) > pk) pk = fabsf(L[j]);
+            }
+        }
+        t = pk / sqrt(s2 / 12800.0);
+        check(t < 1.2 && (dv.fx & 1u), "ENV 1 -> DIRT: the sine squared (its crest from 1.41)", t, 1.0);
+        P.mod[D_DIRT][SRC_ENV1] = 0;
+    }
+    {
+        float lo = 1e9f, hi = 0.0f;
+        P.mod[D_PHASER][SRC_ENV1] = 100; /* PHASER 0.6, its sweep at 10 Hz: the sine's level rises and falls */
+        P.phrate = 100;
+        for (i = 0; i < 40; i++) block();
+        for (i = 0; i < 400; i++) {
+            float r = (float)out_rms(1);
+            if (r < lo) lo = r;
+            if (r > hi) hi = r;
+        }
+        check(lo < 0.85f * hi && (dv.fx & 2u), "ENV 1 -> PHASER: the sweep moves the sine's level", lo / hi, 0.7);
+        P.mod[D_PHASER][SRC_ENV1] = 0;
+        P.phrate = 0;
+    }
+    for (i = 0; i < 40; i++) block();
+    t = out_rms(100);
+    P.mod[D_SQUASH][SRC_ENV1] = 100;     /* SQUASH 0.6: the sine pulled down, then made up */
+    for (i = 0; i < 100; i++) block();
+    t2 = out_rms(100);
+    check(fabs(20.0 * log10(t2 / t)) > 1.0 && (dv.fx & 8u), "ENV 1 -> SQUASH: the sine's level moved (dB)",
+          20.0 * log10(t2 / t), -2.0);
+    P.mod[D_SQUASH][SRC_ENV1] = 0;
+    dsp_note_off(45);
+    for (i = 0; i < 100; i++) block();
+    dsp_note_on(57, 100);                /* a short note, then its release: REVERB's tail, fed only by the matrix */
+    for (i = 0; i < 30; i++) block();
+    dsp_note_off(57);
+    for (i = 0; i < 10; i++) block();
+    t = out_rms(40);
+    P.mod[D_REVERB][SRC_ENV1] = 100;
+    for (i = 0; i < 300; i++) block();
+    dsp_note_on(57, 100);
+    for (i = 0; i < 30; i++) block();
+    dsp_note_off(57);
+    for (i = 0; i < 10; i++) block();
+    t2 = out_rms(40);
+    check(t2 > 30.0 * t + 1e-6 && (dv.fx & 128u), "ENV 1 -> REVERB: a tail after the note", t2, t);
+    P.mod[D_REVERB][SRC_ENV1] = 0;
+    for (i = 0; i < 1500; i++) block();  /* (it rings on unfed, then stops) */
+    check(!(dv.fx & 128u), "REVERB: stopped once its tail died", dv.fx, 0.0);
+    dsp_all_off();
+    for (i = 0; i < 100; i++) block();
+
     /* --- the shapes: every stock one valid, and every tool leaves a valid one */
     {
         uint32_t k, lfo, bad = 0, seed = 7;

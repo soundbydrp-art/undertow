@@ -1,0 +1,62 @@
+# 0.2.7's store (app/tests/ut03-store.img, saved by 0.2.7-beta's simulator: ORIGIN with FOLD at DRIVE 30, SHAPE 30,
+# MIX 70, POST; TECHSTEP with COMB, CUTOFF 4 down; TECHSTEP the slot) under this build: 0.2.7's patches are shorter
+# (no effects), and load as they were saved, every effect off; one saved again is this build's, and comes back so
+wait 900
+expect patch 5
+expect ftype 5
+expect dirty 0
+expect dirt 0
+expect phaser 0
+expect chorus 0
+expect reverb 0
+expect sqdepth 0
+expect squp 100
+expect sqdown 100
+expect lowcut 0
+expect submono 0
+expect tilt 0
+key 7 down 100
+wait 300
+expect fx 0
+expect peak >100
+key 7 up
+wait 300
+turn PRESET -5 200
+wait 60
+expect patch 0
+expect shaper 2
+expect drive 30
+expect shape 30
+expect shmix 70
+expect place 1
+expect dirt 0
+expect reverb 0
+expect dirty 0
+# DIRT 30 and REVERB 20 on ORIGIN, saved, and back after a power-on
+tap FX
+wait 30
+expect page 18
+turn K1 30 100
+tap FX
+wait 30
+turn K3 20 100
+wait 30
+expect dirt 30
+expect reverb 20
+tap SAVE
+wait 300
+expect dirty 0
+reboot
+wait 900
+expect patch 0
+expect shaper 2
+expect shmix 70
+expect dirt 30
+expect reverb 20
+expect dirty 0
+# TECHSTEP, saved in 0.2.7 and not since, as it was
+turn PRESET 5 200
+wait 60
+expect ftype 5
+expect dirt 0
+expect dirty 0

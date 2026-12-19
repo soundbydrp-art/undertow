@@ -173,3 +173,53 @@ wait 900
 shot filter-formant.png
 key 7 up
 wait 300
+# the FX pages on ORIGIN, as saved (PRESETS away and back): COLOUR (TUBE DIRT 45, TONE -30, PHASER 70 at RATE 30),
+# SPACE (CHORUS 40 at RATE 25, REVERB 50 at SIZE 40), SQUASH (DEPTH 80), OUT (LOW CUT 20, SUB MONO 48, TILT +25)
+turn PRESET 1 200
+turn PRESET -1 200
+wait 50
+tap FX
+wait 30
+turn K1 45 100
+turn K2 -30 100
+turn K3 70 100
+turn K4 30 100
+turn ALGO 2
+wait 30
+key 7 down 110
+wait 1800
+shot colour.png
+key 7 up
+wait 300
+tap FX
+wait 30
+turn K1 40 100
+turn K2 25 100
+turn K3 50 100
+turn K4 40 100
+wait 30
+key 7 down 110
+wait 1500
+shot space.png
+key 7 up
+wait 300
+tap FX
+wait 30
+turn K1 80 100
+wait 30
+key 7 down 110
+wait 1500
+shot squash.png
+key 7 up
+wait 300
+tap FX
+wait 30
+turn K1 20 100
+turn K2 48 100
+turn K3 25 100
+wait 30
+key 7 down 110
+wait 1500
+shot out.png
+key 7 up
+wait 300

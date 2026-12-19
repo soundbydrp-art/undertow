@@ -1287,7 +1287,7 @@ enum { FX_DIRT = 1u, FX_PHASER = 2u, FX_CHORUS = 4u, FX_SQUASH = 8u, FX_LOWCUT =
 #define SQ_TU -42.0f                     /* and lifted below it (4:1, 24 dB at most) */
 #define SQ_UMAX 24.0f
 #define SQ_GATE -80.0f                   /* (silence isn't lifted: from -80 dB the lift fades in over 20 dB) */
-static const float SQ_MK[3] = {16.0f, 16.0f, 16.0f};   /* each band's make-up, dB */
+static const float SQ_MK[3] = {14.0f, 14.0f, 14.0f};   /* each band's make-up, dB */
 static const float SQ_RL[3] = {0.2f, 0.15f, 0.1f};   /* each band's release at TIME 0, s (its rise: at once) */
 #define RV_N 4853u                       /* REVERB: three diffusers, four lines (samples, all prime) */
 static const uint16_t RV_LEN[7] = {211, 157, 409, 787, 937, 1093, 1259};
@@ -1302,8 +1302,10 @@ typedef struct {                         /* the effects' settings for the block 
     uint32_t tone, tube;                 /* TONE: 0 flat, 1 the low-pass, 2 the shelf; TUBE (its DC out) */
     float t[4];                          /* TONE's SVF (a1, a2, a3) and the shelf's gain - 1 */
     float ph_inc, ch_inc;                /* PHASER's and CHORUS's LFOs: cycles a step */
-    float cw, cfb, cdm, cdx, coff;       /* CHORUS: the wet's level, the feedback (FLANGER), the delay's middle
-                                          * (samples) and swing (octaves), the right's LFO behind the left's */
+    float cw, cfb, cdm, cdx, coff, chi;  /* CHORUS: the wet's level, the feedback (FLANGER), the delay's middle
+                                          * (samples) and swing (octaves), the right's LFO behind the left's; how much
+                                          * of the dry's highs FLANGER takes (half, at its fullest: the comb deep, its
+                                          * peaks where the sound was) */
     float s1[3], s2[3];                  /* SQUASH: its splits' SVFs (120 Hz, 2.5 kHz) */
     float sq_rl[3], sq_up, sq_dn;        /* each band's release a step; UP and DOWN (their ratios in them) */
     float lc[3], sm[3];                  /* LOW CUT's and SUB MONO's SVFs */
@@ -2084,7 +2086,7 @@ static inline __attribute__((always_inline)) void fx_phaser(float *x, float *z, 
 static inline __attribute__((always_inline)) void fx_chorus(float *x, float *bf, fxc_t *s, uint32_t ns,
                                                             const float *d, uint32_t wi)
 {
-    float hz = s->chp, tap = s->cfb, dc = s->cd, cw = FK.cw, fb = FK.cfb;
+    float hz = s->chp, tap = s->cfb, dc = s->cd, cw = FK.cw, fb = FK.cfb, hi = FK.chi;
     uint32_t sbk, j;
     ROLLED for (sbk = 0; sbk < ns; sbk++) {
         float dd = (d[sbk] - dc) * 0.125f;
@@ -2098,7 +2100,7 @@ static inline __attribute__((always_inline)) void fx_chorus(float *x, float *bf,
             fr = dc - (float)(int32_t)di;
             a0 = bf[(wi - di) & (CH_N - 1u)];
             tap = a0 + fr * (bf[(wi - di - 1u) & (CH_N - 1u)] - a0);
-            x[sbk * SB + j] = in + cw * tap;
+            x[sbk * SB + j] = in - hi * (in - hz) + cw * tap;
             wi = (wi + 1u) & (CH_N - 1u);
         }
     }
@@ -2261,6 +2263,15 @@ static inline __attribute__((always_inline)) void fx_reverb(float *l, float *r, 
     dv.rv_pk = u.f;
 }
 
+/* DIRT's make-up at d (0..1, its gain g): a peak of 0.4 kept where it was, less as it fills the wave in (about as
+ * loud through the knob's middle as at its ends: within 2 dB on ORIGIN), a little less for TUBE's bigger bottom */
+static float dirt_k(float d, float g)
+{
+    float v = g * DIRT_A0;
+    return DIRT_A0 * fm_exp2f(-1.2f * d - 1.38f * d * (1.0f - d)) * (FK.tube ? 0.89f : 1.0f) /
+           (v >= 1.0f ? 1.0f : v * (FK.e1 + FK.e3 * v * v));
+}
+
 /* the block's effects, before their samples (in the flash: a step at a time, not a sample): st0, the sound is in
  * stereo coming in; st1, after CHORUS. A channel's states start, as it goes stereo, where the left's are; an effect
  * coming in starts from rest (DIRT from where the sound is). Then each step's numbers: DIRT's gain, make-up and how
@@ -2299,8 +2310,9 @@ static void fx_prep(const float *l, uint32_t n)
     fx.st1 = fs.st1;
     if (on & FX_DIRT) {
         ROLLED for (sbk = 0; sbk < ns; sbk++) {
-            float d = cst[sbk].fxa[0], v = (fs.dg[sbk] = fm_exp2f(6.0f * d)) * DIRT_A0;   /* 0 .. 36 dB */
-            fs.dk[sbk] = DIRT_A0 * fm_exp2f(-1.2f * d) / (v >= 1.0f ? 1.0f : v * (FK.e1 + FK.e3 * v * v));
+            float d = cst[sbk].fxa[0];
+            fs.dg[sbk] = fm_exp2f(6.0f * d);   /* 0 .. 36 dB */
+            fs.dk[sbk] = dirt_k(d, fs.dg[sbk]);
             fs.dm[sbk] = fm_minf(1.0f, 10.0f * d);
         }
         ROLLED for (c = 0; c < 2u; c++) {
@@ -2660,8 +2672,9 @@ static void fx_settings(void)
         FK.ch_inc = dsp_rate_hz(P.crate) * STEP_DT * (1.0f / 3.0f);
         FK.cdm = 0.0011f * FS;
         FK.cdx = 1.87f;
-        FK.cw = 0.6f * fm_minf(1.0f, 3.0f * c);
+        FK.chi = 0.5f * fm_minf(1.0f, 3.0f * c);
         FK.cfb = 0.5f * c;
+        FK.cw = FK.chi * (1.0f - FK.cfb);   /* (its feedback's peaks back to 1) */
         FK.coff = 0.25f;
     } else {                             /* 12 ms, give or take 0.5 .. 3 */
         FK.ch_inc = dsp_rate_hz(P.crate) * STEP_DT;
@@ -2669,6 +2682,7 @@ static void fx_settings(void)
         FK.cdx = fm_log2f(1.0f + (0.0005f + 0.0025f * c) / 0.012f);
         FK.cw = 0.6f * fm_minf(1.0f, 2.0f * c);
         FK.cfb = 0.0f;
+        FK.chi = 0.0f;
         FK.coff = 0.5f;
     }
     svf_set(120.0f, FK.s1);
@@ -2693,12 +2707,11 @@ static void fx_settings(void)
 /* for the screen: DIRT's curve now (the knob and the matrix's move: in at its first 10 %, as the sound) */
 void dsp_dirt_view(const float *x, float *y, uint32_t n)
 {
-    float d = FK.a[0], g, v, k, mx;
+    float d = FK.a[0], g, k, mx;
     uint32_t i;
     if (dmask & DM(D_DIRT)) d = fm_clampf(d + mod_v[D_DIRT], 0.0f, 1.0f);
     g = fm_exp2f(6.0f * d);
-    v = g * DIRT_A0;
-    k = DIRT_A0 * fm_exp2f(-1.2f * d) / (v >= 1.0f ? 1.0f : v * (FK.e1 + FK.e3 * v * v));
+    k = dirt_k(d, g);
     mx = fm_minf(1.0f, 10.0f * d);
     for (i = 0; i < n; i++) {
         float c = dirt_c(fm_clampf(x[i] * g, -DIRT_LIM, DIRT_LIM), FK.an, FK.ian, FK.e1, FK.e3) * k;

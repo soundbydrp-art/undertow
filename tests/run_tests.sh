@@ -18,6 +18,11 @@ mig=$(FM1B_FLASH=app/tests/ut02-store.img app/build/host/undertow_host app/tests
       app/build/host/migrate2 2>&1) || status=1
 if echo "$mig" | grep -q 'FAIL'; then echo "$mig" | grep 'FAIL'; status=1; fi
 echo "0.2's store: $(echo "$mig" | grep -c '^  ok') checks"
+# 0.2.7's store under this build (app/tests/migrate3.txt): 0.2.7's patches, every effect off
+mig=$(FM1B_FLASH=app/tests/ut03-store.img app/build/host/undertow_host app/tests/migrate3.txt \
+      app/build/host/migrate3 2>&1) || status=1
+if echo "$mig" | grep -q 'FAIL'; then echo "$mig" | grep 'FAIL'; status=1; fi
+echo "0.2.7's store: $(echo "$mig" | grep -c '^  ok') checks"
 # the voice alone: clicks at note changes (app/tests/clicks.c), and the movement (app/tests/movement.c)
 cc -O2 -std=c11 -DPLAT_HOST -Iapp -Ibase/include app/tests/clicks.c app/dsp.c app/mod.c -lm -o app/build/host/clicks \
     || status=1
