@@ -18,8 +18,7 @@ enum {                                                            /* the destina
     D_LFO1_RATE, D_LFO2_RATE, D_DIRT, D_PHASER, D_SQUASH, D_REVERB, D_N
 };
 /* the ones a later build brings (shown with a dash, never summed) */
-#define D_DEAD_MASK (1u << D_WAVE_A | 1u << D_WAVE_B | 1u << D_DIRT | 1u << D_PHASER | 1u << D_SQUASH | \
-                     1u << D_REVERB)
+#define D_DEAD_MASK (1u << D_WAVE_A | 1u << D_WAVE_B)
 #define NBLACK 11u                                                /* the black keys F#3 .. F#5 */
 extern const uint8_t BLACK_DEST[NBLACK];                          /* the destination each one picks */
 extern const uint8_t BLACK_KEY[NBLACK];                           /* its key, 0 = F3 */

@@ -204,6 +204,45 @@ int main(int argc, char **argv)
             blocks(4);
         }
     }
+    /* the effects (after the voice, on the first core: the same however the second behaves): each in and out, the
+     * matrix moving DIRT, the PHASER, SQUASH and REVERB, the sound going mono and stereo under them, REVERB's tail */
+    P.mod[D_MORPH][SRC_LFO1] = 0;
+    P.mod[D_CUTOFF][SRC_ENV2] = 0;
+    P.ftype = F_LP24;
+    P.cutoff = 55;
+    P.mod[D_DIRT][SRC_LFO1] = 40;
+    P.mod[D_PHASER][SRC_ENV2] = 50;
+    P.mod[D_SQUASH][SRC_LFO2] = -30;
+    P.mod[D_REVERB][SRC_ENV1] = 60;
+    {
+        uint32_t k;
+        for (k = 0; k < 12u; k++) {
+            P.dirt = (uint8_t)(k % 3u ? 15u * k : 0u);
+            P.dtype = (uint8_t)(k % DT_N);
+            P.tone = (int8_t)(k % 4u == 1u ? -60 : k % 4u == 2u ? 70 : 0);
+            P.phaser = (uint8_t)(k & 1u ? 60u : 0u);
+            P.phrate = (uint8_t)(10u * k);
+            P.chorus = (uint8_t)(k % 4u ? 20u + 6u * k : 0u);
+            P.cmode = (uint8_t)(k / 6u);
+            P.crate = (uint8_t)(8u * k);
+            P.sqdepth = (uint8_t)(k % 5u ? 90u - 5u * k : 0u);
+            P.sqtime = (uint8_t)(7u * k);
+            P.squp = (uint8_t)(k * 3u);
+            P.sqdown = (uint8_t)(50u - k * 4u);
+            P.lowcut = (uint8_t)(k % 3u == 2u ? 30u : 0u);
+            P.submono = (uint8_t)(k % 2u ? 48u : 0u);
+            P.tilt = (int8_t)(k % 5u == 1u ? -40 : k % 5u == 3u ? 50 : 0);
+            P.reverb = (uint8_t)(k < 9u ? 10u * k : 0u);
+            P.size = (uint8_t)(9u * k);
+            P.width = (uint8_t)(k % 4u == 3u ? 0u : 50u);
+            if (k == 10u) P.mod[D_REVERB][SRC_ENV1] = 0;   /* (its tail rings on, then stops) */
+            dsp_note_on(36 + 2 * (int32_t)k, 100);
+            blocks(30);
+            dsp_note_off(36 + 2 * (int32_t)k);
+            blocks(8);
+        }
+        blocks(400);
+    }
     printf("%016llx\n", (unsigned long long)h);
     return 0;
 }

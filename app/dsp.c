@@ -1260,6 +1260,75 @@ static blk_t K;
 
 #define STEP_DT ((float)SB / FS)          /* a step, in seconds */
 
+/* ------------------------------------------------------------------------------------------ the effects --- */
+/* After the amp, at 44.1 kHz, a block at a time (fx_pass): DIRT, PHASER, CHORUS (or FLANGER) and SQUASH; then the
+ * CLEAN sub joins, and LOW CUT, TILT, SUB MONO and REVERB; then LEVEL and PAN, the peak and the scope. An effect at 0
+ * that the matrix doesn't move is out: not run, the sound as without it, to the bit (REVERB rings on until its tail
+ * has died). A voice in the middle (mono) runs as one channel until CHORUS or REVERB makes it two */
+enum { FX_DIRT = 1u, FX_PHASER = 2u, FX_CHORUS = 4u, FX_SQUASH = 8u, FX_LOWCUT = 16u, FX_TILT = 32u,
+       FX_SUBMONO = 64u, FX_REVERB = 128u };
+#define FX_PRE (FX_DIRT | FX_PHASER | FX_CHORUS | FX_SQUASH)   /* the ones the CLEAN sub joins after */
+#define DIRT_A0 0.4f                     /* DIRT's make-up keeps a peak of 0.4 (a voice's usual, here) as it was */
+#define DIRT_LIM 4.0f                    /* (its curves are flat past -1/0.7: held to +-4, ADAA's sums stay exact) */
+#define TUBE_A 0.7f                      /* TUBE: its bottom half clips at -1/0.7 */
+#define PH_LO 300.0f                     /* PHASER: its allpasses' corner sweeps 300 Hz .. 4.8 kHz */
+#define PH_OCT 4.0f
+#define CH_N 1024u                       /* CHORUS's two lines: 23 ms each */
+#define CH_HPK 0.0211f                   /* their input's high-pass, 150 Hz (1 - e^(-2 pi 150 / 44100)): the bass
+                                          * stays put */
+#define RV_HPK 0.0281f                   /* REVERB's input's two high-passes, 200 Hz: fed from above the sub */
+#define FX_DN 1e-18f                     /* (into what feeds back: a tail dies to this, not to denormals) */
+#define SQ_TD -30.0f                     /* SQUASH: each band pulled down above this (dB, 66:1) */
+#define SQ_TU -42.0f                     /* and lifted below it (4:1, 24 dB at most) */
+#define SQ_UMAX 24.0f
+#define SQ_GATE -80.0f                   /* (silence isn't lifted: from -80 dB the lift fades in over 20 dB) */
+static const float SQ_MK[3] = {16.0f, 16.0f, 16.0f};   /* each band's make-up, dB */
+static const float SQ_RL[3] = {0.2f, 0.15f, 0.1f};   /* each band's release at TIME 0, s (its rise: at once) */
+#define RV_N 4853u                       /* REVERB: three diffusers, four lines (samples, all prime) */
+static const uint16_t RV_LEN[7] = {211, 157, 409, 787, 937, 1093, 1259};
+static const float RV_DG[3] = {0.75f, 0.75f, 0.625f};
+#define RV_OUT 0.5f                      /* its level out (REVERB 100: what goes in at full) */
+
+typedef struct {                         /* the effects' settings for the block (worked out in the flash) */
+    uint32_t on, dt;                     /* FX_*: the ones in; DIRT's ALGORITHM */
+    float a[4];                          /* DIRT, PHASER, SQUASH's DEPTH, REVERB: the knobs, 0..1 (cstep_t.fxa: as
+                                          * the matrix moves them) */
+    float off, c2, c4, e1, e3, an, ian, ian2;   /* DIRT's curve (dirt_F, dirt_c) */
+    uint32_t tone, tube;                 /* TONE: 0 flat, 1 the low-pass, 2 the shelf; TUBE (its DC out) */
+    float t[4];                          /* TONE's SVF (a1, a2, a3) and the shelf's gain - 1 */
+    float ph_inc, ch_inc;                /* PHASER's and CHORUS's LFOs: cycles a step */
+    float cw, cfb, cdm, cdx, coff;       /* CHORUS: the wet's level, the feedback (FLANGER), the delay's middle
+                                          * (samples) and swing (octaves), the right's LFO behind the left's */
+    float s1[3], s2[3];                  /* SQUASH: its splits' SVFs (120 Hz, 2.5 kHz) */
+    float sq_rl[3], sq_up, sq_dn;        /* each band's release a step; UP and DOWN (their ratios in them) */
+    float lc[3], sm[3];                  /* LOW CUT's and SUB MONO's SVFs */
+    float tl[3];                         /* TILT: its one-pole, the lows' and the highs' gains */
+    float rv_g[4], rv_d, rv_out;         /* REVERB: each line's feedback (x 0.5 for the mix), its damping, out */
+    uint32_t rv_tail;                    /* blocks its tail rings on once it isn't fed */
+} fxk_t;
+static fxk_t FK;
+typedef struct {                         /* a channel's */
+    float v1, f1, t1, t2, dx, dy;        /* DIRT: ADAA's last input and integral, TONE's SVF, TUBE's DC filter */
+    float ap[7];                         /* PHASER: the six allpasses' states */
+    float chp, cfb, cd;                  /* CHORUS: its input's high-pass, its tap's last, its delay now */
+    float s1[2], s2[2], sd[2];           /* SQUASH: its two splits, its level's high-passes (mid, high) */
+    float lc[2], tl;                     /* LOW CUT's SVF, TILT's one-pole */
+} fxc_t;
+static fxc_t fxc[2];
+static struct {
+    float ph, ch;                        /* PHASER's and CHORUS's LFOs, 0..1 */
+    uint32_t cw;                         /* CHORUS's write place */
+    float env[3], g[3];                  /* SQUASH: each band's level (both channels'), its gain */
+    float sm[2];                         /* SUB MONO's SVF */
+    float rh[2], rl[4], rs;              /* REVERB: its input's high-passes, its lines' damping, what goes in */
+    uint32_t ri[7];                      /* where it is in each diffuser and line */
+    uint32_t was, rv_left, dt;           /* FX_*: in the last block; REVERB's tail: blocks to go; DIRT's curve */
+    uint32_t st0, st1;                   /* the last block ran in stereo: before CHORUS, after it */
+    uint32_t sub;                        /* this block, the CLEAN sub waits in sub_b to join after the FX */
+} fx;
+static float ch_buf[2][CH_N] PLAT_POOL;
+static float rv_buf[RV_N] PLAT_POOL;
+
 /* every step: the four shapes move on, the sources are read, the matrix sums into m (each destination's move). A
  * shape's level is read only where need has its bit (a route takes it, or the screen will: the block's last step) */
 static inline __attribute__((always_inline)) void mov_step(float f0, float note, float *m, uint32_t need)
@@ -1349,6 +1418,7 @@ typedef struct {                         /* the rest of a step, for the chain an
     const int16_t *st;                   /* the sub's table, its shift and increment */
     uint32_t ssh, sub_inc, thru, noise;  /* (the THRU sub and the noise: this step's in sbuf and nbuf) */
     uint32_t shi;                        /* the shaper's numbers: shq[shi] */
+    float fxa[4];                        /* DIRT, PHASER, SQUASH's DEPTH and REVERB as the matrix moves them, 0..1 */
 } cstep_t;
 static ostep_t ost[NST_MAX][2];
 static cstep_t cst[NST_MAX];
@@ -1357,6 +1427,7 @@ static int32_t ibus[2][2][NST_MAX * 16u];   /* [core][channel]: the oscillators,
 static float sbuf[NST_MAX * 16u], nbuf[NST_MAX * 16u];   /* the THRU sub; the noise */
 static float hb[2][HB_H + NST_MAX * 16u];   /* each channel's half-band history, then the block after the filter */
 static float dout[2][NST_MAX * 8u];      /* each channel after the chain, 44.1 kHz */
+static float sub_b[NST_MAX * 8u];        /* the CLEAN sub, waiting to join after the FX (fx.sub) */
 static uint32_t one_bus;                 /* the second core's half of the voices is empty: its buses go unused */
 static shp_t shq[NST_MAX];               /* the shaper's numbers this block: a new one only when a step's differ */
 static struct { float drive, dx, sv, mix; uint32_t alg, i; } shc;   /* the last ones' inputs, and where they went */
@@ -1544,6 +1615,8 @@ PLAT_RAM_CODE __attribute__((flatten)) static void ctl_pass(uint32_t n)
         e->shi = shc.i;
         e->gl1 = gl1;
         e->gr1 = gr1;
+        for (j = 0; j < 4u; j++)         /* DIRT, PHASER, SQUASH, REVERB (in that order in D_*) */
+            e->fxa[j] = dm >> (D_DIRT + j) & 1u ? fm_clampf(FK.a[j] + m[D_DIRT + j], 0.0f, 1.0f) : FK.a[j];
         e->thru = !K.clean && subg > 0.0f;
         if (e->thru) {                   /* THRU: the sub into the shaper and filter */
             uint32_t ph = sub_ph, inc = e->sub_inc, sh = e->ssh;
@@ -1836,23 +1909,21 @@ PLAT_RAM_CODE __attribute__((flatten)) static void dec_pass(uint32_t part)
 }
 PLAT_RAM_CODE __attribute__((flatten)) static void next_pass(uint32_t ch) { hb_next(ch); }
 
-/* 4. the output, 44.1 kHz: the amp, a CLEAN sub, LEVEL and PAN, the scope. The voice's state in locals for the block
- * (stores to l and r could be to anything, so the compiler reread every global after each); what stays put (a
- * settled sustain or velocity, LEVEL and PAN not moving) not worked out again: the same numbers */
+/* 4. the output, 44.1 kHz: the amp and a CLEAN sub (out_pass); then the effects, LEVEL and PAN and the scope
+ * (fx_pass). The voice's state in locals for the block (stores to l and r could be to anything, so the compiler reread
+ * every global after each); what stays put (a settled sustain or velocity, LEVEL and PAN not moving) not worked out
+ * again: the same numbers */
 PLAT_RAM_CODE __attribute__((flatten)) static void out_pass(float *l, float *r, uint32_t n)
 {
-    uint32_t sbk, j, ns = n / SB, stg = stage, sw = scope_w, sph = sub_ph, pkb = 0, b;
-    int mono = K.mono, xfade = K.xfade, lin = K.lin, clean = (int)K.clean, est = 0, vst = 0;
-    float e = env, vg = vel_g, vt = vel_t, p0 = ph0, ogl = out_gl, ogr = out_gr, outg = K.outg, sus = K.sus;
-    float *scope = dsp_scope;
-    fm_bits_t u;
+    uint32_t sbk, j, ns = n / SB, stg = stage, sph = sub_ph;
+    int mono = K.mono, xfade = K.xfade, lin = K.lin, clean = (int)K.clean, est = 0, vst = 0, sep = (int)fx.sub;
+    float e = env, vg = vel_g, vt = vel_t, sus = K.sus;
     for (sbk = 0; sbk < ns; sbk++) {
         const cstep_t *c = &cst[sbk];
         const float *outl = dout[0] + sbk * 8u, *outr = dout[1] + sbk * 8u;
-        float gl1 = c->gl1, gr1 = c->gr1, pinc = c->pinc, kl = ogl * outg, kr = ogr * outg;
-        int ease = gl1 != ogl || gr1 != ogr, csub = clean && c->subg > 0.0f;
+        int csub = clean && c->subg > 0.0f;
         for (j = 0; j < 8u; j++) {
-            float a, sl, sr;
+            float a, sl, sr, s = 0.0f;
             switch (stg) {
             case ST_A:
                 if (lin) e += K.a_lin; else e += (1.3f - e) * K.a_k;
@@ -1884,17 +1955,456 @@ PLAT_RAM_CODE __attribute__((flatten)) static void out_pass(float *l, float *r, 
             sl = outl[j] * a;
             sr = mono ? sl : outr[j] * a;
             if (xfade) sr += (sl - sr) * (float)(sbk * SB + j + 1u) / (float)n;
-            if (csub) {                  /* CLEAN: the sub past it all, on the amp */
-                float s;
+            if (csub) {                  /* CLEAN: the sub past it all, on the amp (after the FX, when they're in) */
                 sph += c->sub_inc * 2u;
                 s = lookup(c->st, c->ssh, sph) * c->subk * a;
-                sl += s;
-                sr += s;
+                if (!sep) {
+                    sl += s;
+                    sr += s;
+                }
             }
-            if (ease) {                  /* LEVEL and PAN, eased across the step's 8 samples */
-                float w = (float)(j + 1u) * 0.125f;
-                sl *= (ogl + (gl1 - ogl) * w) * outg;
-                sr *= (ogr + (gr1 - ogr) * w) * outg;
+            if (sep) sub_b[sbk * SB + j] = s;
+            l[sbk * SB + j] = sl;
+            r[sbk * SB + j] = sr;
+        }
+    }
+    env = e;
+    stage = stg;
+    vel_g = vg;
+    sub_ph = sph;
+}
+
+/* DIRT's curve and its integral (for ADAA), from the block's constants (fx_settings): SOFT 1.5u - 0.5u^3, held at
+ * +-1 past +-1; HARD u held to +-1; TUBE, SOFT with its bottom half stretched (an: clipping at -1/an) */
+static inline __attribute__((always_inline)) float dirt_F(float v, float an, float ian2, float off, float c2,
+                                                          float c4)
+{
+    float w = v < 0.0f ? v * an : v, a = fm_fabsf(w), f = a >= 1.0f ? a - off : w * w * (c2 + c4 * w * w);
+    return v < 0.0f ? f * ian2 : f;
+}
+static inline __attribute__((always_inline)) float dirt_c(float v, float an, float ian, float e1, float e3)
+{
+    float w = v < 0.0f ? v * an : v, y = w >= 1.0f ? 1.0f : w <= -1.0f ? -1.0f : w * (e1 + e3 * w * w);
+    return v < 0.0f ? y * ian : y;
+}
+
+/* DIRT over a channel: the curve at the step's gain g (ADAA) and its make-up k into w, TONE, TUBE's DC out; in at
+ * mx of it (its first 10 %: no step as it starts) */
+static inline __attribute__((always_inline)) void fx_dirt(float *x, fxc_t *s, uint32_t ns, const float *g,
+                                                          const float *k, const float *mx, float *w)
+{
+    float v0 = s->v1, f0 = s->f1, an = FK.an, ian = FK.ian, ian2 = FK.ian2, off = FK.off, c2 = FK.c2, c4 = FK.c4;
+    float e1 = FK.e1, e3 = FK.e3;
+    uint32_t sbk, j, i, n = ns * SB;
+    for (sbk = 0; sbk < ns; sbk++)
+        for (j = 0; j < SB; j++) {
+            float v, f1, dd;
+            i = sbk * SB + j;
+            v = fm_clampf(x[i] * g[sbk], -DIRT_LIM, DIRT_LIM);
+            f1 = dirt_F(v, an, ian2, off, c2, c4);
+            dd = v - v0;
+            w[i] = (fm_fabsf(dd) > SH_EPS ? (f1 - f0) / dd : dirt_c(0.5f * (v + v0), an, ian, e1, e3)) * k[sbk];
+            v0 = v;
+            f0 = f1;
+        }
+    s->v1 = v0;
+    s->f1 = f0;
+    if (FK.tone) {                       /* TONE: dark, a low-pass from 18 kHz down; bright, a shelf from 1.5 kHz */
+        float t1 = s->t1, t2 = s->t2, a1 = FK.t[0], a2 = FK.t[1], a3 = FK.t[2], sh = FK.t[3];
+        int dark = FK.tone == 1u;
+        for (i = 0; i < n; i++) {
+            float y = w[i], v3 = y - t2, v1 = a1 * t1 + a2 * v3, v2 = t2 + a2 * t1 + a3 * v3;
+            t1 = 2.0f * v1 - t1;
+            t2 = 2.0f * v2 - t2;
+            w[i] = dark ? v2 : y + sh * (y - 1.41421356f * v1 - v2);
+        }
+        s->t1 = t1;
+        s->t2 = t2;
+    }
+    if (FK.tube) {                       /* TUBE: its DC out (10 Hz) */
+        float px = s->dx, py = s->dy;
+        for (i = 0; i < n; i++) {
+            float y = w[i] - px + 0.998575f * py;
+            px = w[i];
+            w[i] = py = y;
+        }
+        s->dx = px;
+        s->dy = py;
+    }
+    for (sbk = 0; sbk < ns; sbk++)
+        for (j = 0; j < SB; j++) {
+            i = sbk * SB + j;
+            x[i] += mx[sbk] * (w[i] - x[i]);
+        }
+}
+
+/* PHASER over a channel: six first-order allpasses at the step's a, mx of them over the sound (0.5: the notches
+ * whole) */
+static inline __attribute__((always_inline)) void fx_phaser(float *x, float *z, uint32_t ns, const float *a,
+                                                            const float *mx)
+{
+    float s0 = z[0], s1 = z[1], s2 = z[2], s3 = z[3], s4 = z[4], s5 = z[5], s6 = z[6];
+    uint32_t sbk, j;
+    for (sbk = 0; sbk < ns; sbk++) {
+        float k = a[sbk], m = mx[sbk], u = 1.0f + 0.4f * m;   /* (u: what the notches take, back) */
+        for (j = 0; j < SB; j++) {
+            float in = x[sbk * SB + j], y0, y1, y2, y3, y4, y5;
+            y0 = k * (in - s1) + s0;
+            y1 = k * (y0 - s2) + s1;
+            y2 = k * (y1 - s3) + s2;
+            y3 = k * (y2 - s4) + s3;
+            y4 = k * (y3 - s5) + s4;
+            y5 = k * (y4 - s6) + s5;
+            s0 = in;
+            s1 = y0;
+            s2 = y1;
+            s3 = y2;
+            s4 = y3;
+            s5 = y4;
+            s6 = y5;
+            x[sbk * SB + j] = (in + m * (y5 - in)) * u;
+        }
+    }
+    z[0] = s0;
+    z[1] = s1;
+    z[2] = s2;
+    z[3] = s3;
+    z[4] = s4;
+    z[5] = s5;
+    z[6] = s6;
+}
+
+/* CHORUS (or FLANGER) over a channel: its line fed from above 150 Hz (and its tap, FLANGER's feedback), the tap
+ * gliding to each step's delay d a sample at a time, read between samples, added */
+static inline __attribute__((always_inline)) void fx_chorus(float *x, float *bf, fxc_t *s, uint32_t ns,
+                                                            const float *d, uint32_t wi)
+{
+    float hz = s->chp, tap = s->cfb, dc = s->cd, cw = FK.cw, fb = FK.cfb;
+    uint32_t sbk, j;
+    for (sbk = 0; sbk < ns; sbk++) {
+        float dd = (d[sbk] - dc) * 0.125f;
+        for (j = 0; j < SB; j++) {
+            float in = x[sbk * SB + j], fr, a0;
+            uint32_t di;
+            hz += (in - hz) * CH_HPK;
+            bf[wi] = in - hz + fb * tap + FX_DN;
+            dc += dd;
+            di = (uint32_t)(int32_t)dc;
+            fr = dc - (float)(int32_t)di;
+            a0 = bf[(wi - di) & (CH_N - 1u)];
+            tap = a0 + fr * (bf[(wi - di - 1u) & (CH_N - 1u)] - a0);
+            x[sbk * SB + j] = in + cw * tap;
+            wi = (wi + 1u) & (CH_N - 1u);
+        }
+    }
+    s->chp = hz;
+    s->cfb = tap;
+    s->cd = dc;
+}
+
+/* SQUASH: each step the bands (120 Hz and 2.5 kHz apart, each the rest less the band below: the three sum to the
+ * sound), each band's level (both channels': up at once, down at its release), the gain that gives it (pulled down
+ * above SQ_TD, lifted below SQ_TU, made up, DEPTH of it), eased in across the step */
+static inline __attribute__((always_inline)) void fx_squash(float *l, float *r, uint32_t ns, uint32_t nch)
+{
+    static float bd[2][3][SB], lvd[2][2][SB], acc[2][SB];   /* (static: the audio interrupt's stack is small) */
+    uint32_t sbk, c, j, b;
+    for (sbk = 0; sbk < ns; sbk++) {
+        float dp = cst[sbk].fxa[2];
+        for (c = 0; c < nch; c++) {
+            const float *x = (c ? r : l) + sbk * SB;
+            fxc_t *s = &fxc[c];
+            float a1 = s->s1[0], a2 = s->s1[1], b1 = s->s2[0], b2 = s->s2[1], z1 = s->sd[0], z2 = s->sd[1];
+            for (j = 0; j < SB; j++) {
+                float in = x[j], v3 = in - a2, v1 = FK.s1[0] * a1 + FK.s1[1] * v3;
+                float v2 = a2 + FK.s1[1] * a1 + FK.s1[2] * v3, rest;
+                a1 = 2.0f * v1 - a1;
+                a2 = 2.0f * v2 - a2;
+                rest = in - v2;
+                bd[c][0][j] = v2;
+                v3 = rest - b2;
+                v1 = FK.s2[0] * b1 + FK.s2[1] * v3;
+                v2 = b2 + FK.s2[1] * b1 + FK.s2[2] * v3;
+                b1 = 2.0f * v1 - b1;
+                b2 = 2.0f * v2 - b2;
+                bd[c][1][j] = v2;
+                bd[c][2][j] = rest - v2;
+                z1 += (v2 - z1) * 0.01695f;  /* (the levels of the mid and high, a pole more below each: the
+                                              * band below barely in them) */
+                z2 += (bd[c][2][j] - z2) * 0.2995f;
+                lvd[c][0][j] = v2 - z1;
+                lvd[c][1][j] = bd[c][2][j] - z2;
+                acc[c][j] = 0.0f;
+            }
+            s->s1[0] = a1;
+            s->s1[1] = a2;
+            s->s2[0] = b1;
+            s->s2[1] = b2;
+            s->sd[0] = z1;
+            s->sd[1] = z2;
+        }
+        for (b = 0; b < 3u; b++) {
+            uint32_t m = 0u;
+            float e = fx.env[b], p, lv, gd = 0.0f, gu = 0.0f, gt, g0, dg;
+            fm_bits_t u;
+            for (c = 0; c < nch; c++)
+                for (j = 0; j < SB; j++) {
+                    u.f = b ? lvd[c][b - 1u][j] : bd[c][0][j];
+                    if ((u.u & 0x7FFFFFFFu) > m) m = u.u & 0x7FFFFFFFu;
+                }
+            u.u = m;
+            p = u.f;
+            e = p > e ? p : e + (p - e) * FK.sq_rl[b];
+            fx.env[b] = e;
+            lv = 6.0205999f * fm_log2f(e + 1e-9f);
+            if (lv > SQ_TD) gd = (SQ_TD - lv) * FK.sq_dn;
+            else if (lv < SQ_TU) gu = fm_minf((SQ_TU - lv) * FK.sq_up, SQ_UMAX) *
+                                      fm_clampf((lv - SQ_GATE) * 0.05f, 0.0f, 1.0f);
+            gt = 1.0f + dp * (fm_exp2f((gd + gu + SQ_MK[b]) * 0.16609640f) - 1.0f);
+            g0 = fm_minf(gt, fx.g[b]);   /* (pulled down at once: the step's peak is already in the level) */
+            dg = (gt - g0) * 0.125f;
+            for (c = 0; c < nch; c++) {
+                float gg = g0;
+                for (j = 0; j < SB; j++) {
+                    gg += dg;
+                    acc[c][j] += bd[c][b][j] * gg;
+                }
+            }
+            fx.g[b] = gt;
+        }
+        for (c = 0; c < nch; c++)
+            for (j = 0; j < SB; j++) (c ? r : l)[sbk * SB + j] = acc[c][j];
+    }
+}
+
+/* LOW CUT (12 dB an octave) and TILT (the lows one way, the highs the other, about 700 Hz) over a channel */
+static inline __attribute__((always_inline)) void fx_eq(float *x, fxc_t *s, uint32_t n, uint32_t on)
+{
+    uint32_t i;
+    if (on & FX_LOWCUT) {
+        float a1 = s->lc[0], a2 = s->lc[1], c1 = FK.lc[0], c2 = FK.lc[1], c3 = FK.lc[2];
+        for (i = 0; i < n; i++) {
+            float in = x[i], v3 = in - a2, v1 = c1 * a1 + c2 * v3, v2 = a2 + c2 * a1 + c3 * v3;
+            a1 = 2.0f * v1 - a1;
+            a2 = 2.0f * v2 - a2;
+            x[i] = in - 1.41421356f * v1 - v2;
+        }
+        s->lc[0] = a1;
+        s->lc[1] = a2;
+    }
+    if (on & FX_TILT) {
+        float z = s->tl, k = FK.tl[0], gl = FK.tl[1], gh = FK.tl[2];
+        for (i = 0; i < n; i++) {
+            float in = x[i];
+            z += (in - z) * k;
+            x[i] = z * gl + (in - z) * gh;
+        }
+        s->tl = z;
+    }
+}
+
+/* REVERB: the middle, at what goes in (eased to each step's), from above 200 Hz, through three diffusers into four
+ * lines that feed each other (Hadamard), each damped; the left out of two of them, the right of the others */
+static const uint16_t RV_OFF[7] = {0, 211, 368, 777, 1564, 2501, 3594};
+static inline __attribute__((always_inline)) void fx_reverb(float *l, float *r, uint32_t ns, uint32_t fed)
+{
+    uint32_t ix[7], k, sbk, j, pkb = 0u;
+    float z[4], h0 = fx.rh[0], h1 = fx.rh[1], rs = fx.rs, dmp = FK.rv_d, out = FK.rv_out;
+    fm_bits_t u;
+    for (k = 0; k < 7u; k++) ix[k] = fx.ri[k];
+    for (k = 0; k < 4u; k++) z[k] = fx.rl[k];
+    for (sbk = 0; sbk < ns; sbk++) {
+        float t = fed ? cst[sbk].fxa[3] : 0.0f, ds = (t * t - rs) * 0.125f;
+        for (j = 0; j < SB; j++) {
+            uint32_t i = sbk * SB + j;
+            float x, a, b, c, e, ol;
+            rs += ds;
+            x = 0.5f * (l[i] + r[i]) * rs;
+            h0 += (x - h0) * RV_HPK;
+            x -= h0;
+            h1 += (x - h1) * RV_HPK;
+            x -= h1;
+            for (k = 0; k < 3u; k++) {
+                float *d = rv_buf + RV_OFF[k], y = d[ix[k]] - RV_DG[k] * x;
+                d[ix[k]] = x + RV_DG[k] * y;
+                x = y;
+            }
+            for (k = 0; k < 4u; k++) z[k] += (rv_buf[RV_OFF[3u + k] + ix[3u + k]] - z[k]) * dmp;
+            a = z[0] + z[1];
+            b = z[0] - z[1];
+            c = z[2] + z[3];
+            e = z[2] - z[3];
+            rv_buf[RV_OFF[3] + ix[3]] = x + (a + c) * FK.rv_g[0] + FX_DN;
+            rv_buf[RV_OFF[4] + ix[4]] = (b + e) * FK.rv_g[1] - x + FX_DN;
+            rv_buf[RV_OFF[5] + ix[5]] = x + (a - c) * FK.rv_g[2] + FX_DN;
+            rv_buf[RV_OFF[6] + ix[6]] = (b - e) * FK.rv_g[3] - x + FX_DN;
+            for (k = 0; k < 7u; k++)
+                if (++ix[k] == RV_LEN[k]) ix[k] = 0u;
+            ol = (z[0] + z[2]) * out;
+            l[i] += ol;
+            r[i] += (z[1] + z[3]) * out;
+            u.f = ol;
+            if ((u.u & 0x7FFFFFFFu) > pkb) pkb = u.u & 0x7FFFFFFFu;
+        }
+    }
+    for (k = 0; k < 7u; k++) fx.ri[k] = ix[k];
+    for (k = 0; k < 4u; k++) fx.rl[k] = z[k];
+    fx.rh[0] = h0;
+    fx.rh[1] = h1;
+    fx.rs = rs;
+    u.u = pkb;
+    dv.rv_pk = u.f;
+}
+
+/* the effects over the block, then LEVEL and PAN (eased across each step's 8 samples), the peak and the scope. st0:
+ * the sound is in stereo coming in; st1, after CHORUS; st, after REVERB. A channel's states start, as it goes stereo,
+ * where the left's are */
+PLAT_RAM_CODE __attribute__((flatten)) static void fx_pass(float *l, float *r, uint32_t n)
+{
+    static float w[NST_MAX * SB];        /* (static: the audio interrupt's stack is small) */
+    uint32_t ns = n / SB, on = FK.on, sbk, j, i, c, st0 = !K.mono || K.xfade, st1, st, sw = scope_w, pkb = 0, b;
+    float g[NST_MAX], k[NST_MAX], mx[NST_MAX], dd[2][NST_MAX];
+    float p0 = ph0, ogl = out_gl, ogr = out_gr, outg = K.outg;
+    float *scope = dsp_scope;
+    fm_bits_t u;
+    st1 = st0 || (on & FX_CHORUS);
+    if (st0 && !fx.st0) {                /* DIRT's and the PHASER's */
+        fxc[1].v1 = fxc[0].v1;
+        fxc[1].f1 = fxc[0].f1;
+        fxc[1].t1 = fxc[0].t1;
+        fxc[1].t2 = fxc[0].t2;
+        fxc[1].dx = fxc[0].dx;
+        fxc[1].dy = fxc[0].dy;
+        for (j = 0; j < 7u; j++) fxc[1].ap[j] = fxc[0].ap[j];
+    }
+    if (st1 && !fx.st1) {                /* SQUASH's, LOW CUT's, TILT's */
+        for (j = 0; j < 2u; j++) {
+            fxc[1].s1[j] = fxc[0].s1[j];
+            fxc[1].s2[j] = fxc[0].s2[j];
+            fxc[1].sd[j] = fxc[0].sd[j];
+            fxc[1].lc[j] = fxc[0].lc[j];
+        }
+        fxc[1].tl = fxc[0].tl;
+    }
+    if (on & FX_DIRT) {
+        for (sbk = 0; sbk < ns; sbk++) {
+            float d = cst[sbk].fxa[0], v = (g[sbk] = fm_exp2f(6.0f * d)) * DIRT_A0;   /* 0 .. 36 dB */
+            k[sbk] = DIRT_A0 * fm_exp2f(-1.2f * d) / (v >= 1.0f ? 1.0f : v * (FK.e1 + FK.e3 * v * v));
+            mx[sbk] = fm_minf(1.0f, 10.0f * d);
+        }
+        for (c = 0; c <= st0; c++) {
+            float *x = c ? r : l;
+            if (!(fx.was & FX_DIRT)) {   /* starting: from where the sound is */
+                fxc[c].v1 = fm_clampf(x[0] * g[0], -DIRT_LIM, DIRT_LIM);
+                fxc[c].t1 = fxc[c].t2 = fxc[c].dx = fxc[c].dy = 0.0f;
+            }
+            if (!(fx.was & FX_DIRT) || fx.dt != FK.dt)   /* (a new curve: its integral where the sound is) */
+                fxc[c].f1 = dirt_F(fxc[c].v1, FK.an, FK.ian2, FK.off, FK.c2, FK.c4);
+            fx_dirt(x, &fxc[c], ns, g, k, mx, w);
+        }
+        fx.dt = FK.dt;
+    }
+    if (on & FX_PHASER) {                /* its LFO a smoothed triangle, the sweep in octaves */
+        float f = 0.0f;
+        for (sbk = 0; sbk < ns; sbk++) {
+            float p = fx.ph + FK.ph_inc, t, s, wv, T;
+            if (p >= 1.0f) p -= 1.0f;
+            fx.ph = p;
+            t = 1.0f - 4.0f * fm_fabsf(p - 0.5f);
+            s = t * (1.5f - 0.5f * t * t);
+            f = PH_LO * fm_exp2f(PH_OCT * 0.5f * (1.0f + s));
+            wv = f * (FM_PI / FS);
+            T = wv * (1.0f + wv * wv * (0.33333333f + wv * wv * 0.13333333f));   /* tan */
+            g[sbk] = (T - 1.0f) / (T + 1.0f);
+            mx[sbk] = 0.5f * cst[sbk].fxa[1];
+        }
+        dv.ph_hz = f;
+        if (!(fx.was & FX_PHASER))
+            for (c = 0; c < 2u; c++)
+                for (j = 0; j < 7u; j++) fxc[c].ap[j] = 0.0f;
+        for (c = 0; c <= st0; c++) fx_phaser(c ? r : l, fxc[c].ap, ns, g, mx);
+    }
+    if (on & FX_CHORUS) {                /* the right's LFO a quarter (FLANGER) or half (CHORUS) behind */
+        if (!st0)
+            for (i = 0; i < n; i++) r[i] = l[i];
+        for (sbk = 0; sbk < ns; sbk++) {
+            float p = fx.ch + FK.ch_inc;
+            if (p >= 1.0f) p -= 1.0f;
+            fx.ch = p;
+            for (c = 0; c < 2u; c++) {
+                float q = c ? p + FK.coff : p, t, s;
+                if (q >= 1.0f) q -= 1.0f;
+                t = 1.0f - 4.0f * fm_fabsf(q - 0.5f);
+                s = t * (1.5f - 0.5f * t * t);
+                dd[c][sbk] = FK.cdm * fm_exp2f(FK.cdx * s);
+            }
+        }
+        if (!(fx.was & FX_CHORUS)) {     /* starting: the lines empty, the taps where they'll be */
+            for (i = 0; i < CH_N; i++) ch_buf[0][i] = ch_buf[1][i] = 0.0f;
+            for (c = 0; c < 2u; c++) {
+                fxc[c].chp = fxc[c].cfb = 0.0f;
+                fxc[c].cd = dd[c][0];
+            }
+        }
+        for (c = 0; c < 2u; c++) fx_chorus(c ? r : l, ch_buf[c], &fxc[c], ns, dd[c], fx.cw);
+        fx.cw = (fx.cw + n) & (CH_N - 1u);
+    }
+    if (on & FX_SQUASH) {
+        if (!(fx.was & FX_SQUASH)) {     /* starting: the bands at rest, the gains at 1 */
+            for (c = 0; c < 2u; c++)
+                for (j = 0; j < 2u; j++) fxc[c].s1[j] = fxc[c].s2[j] = fxc[c].sd[j] = 0.0f;
+            for (b = 0; b < 3u; b++) {
+                fx.env[b] = 0.0f;
+                fx.g[b] = 1.0f;
+            }
+        }
+        fx_squash(l, r, ns, 1u + st1);
+    }
+    if (fx.sub)                          /* the CLEAN sub joins */
+        for (c = 0; c <= st1; c++)
+            for (i = 0; i < n; i++) (c ? r : l)[i] += sub_b[i];
+    if (on & (FX_LOWCUT | FX_TILT)) {
+        for (c = 0; c < 2u; c++) {
+            if (!(fx.was & FX_LOWCUT)) fxc[c].lc[0] = fxc[c].lc[1] = 0.0f;
+            if (!(fx.was & FX_TILT)) fxc[c].tl = l[0];
+        }
+        for (c = 0; c <= st1; c++) fx_eq(c ? r : l, &fxc[c], n, on);
+    }
+    if ((on & FX_SUBMONO) && st1) {      /* SUB MONO: the sides below its frequency out */
+        float a1 = fx.sm[0], a2 = fx.sm[1], c1 = FK.sm[0], c2 = FK.sm[1], c3 = FK.sm[2];
+        if (!(fx.was & FX_SUBMONO)) a1 = a2 = 0.0f;
+        for (i = 0; i < n; i++) {         /* (the side less its high-pass: its lows, 12 dB an octave) */
+            float sd = 0.5f * (l[i] - r[i]), v3 = sd - a2, v1 = c1 * a1 + c2 * v3, v2 = a2 + c2 * a1 + c3 * v3;
+            a1 = 2.0f * v1 - a1;
+            a2 = 2.0f * v2 - a2;
+            v2 += 1.41421356f * v1;
+            l[i] -= v2;
+            r[i] += v2;
+        }
+        fx.sm[0] = a1;
+        fx.sm[1] = a2;
+    }
+    st = st1;
+    if ((on & FX_REVERB) || fx.rv_left) {   /* (rings on, unfed, until its tail has died) */
+        if (!st)
+            for (i = 0; i < n; i++) r[i] = l[i];
+        st = 1u;
+        fx_reverb(l, r, ns, on & FX_REVERB);
+        fx.rv_left = on & FX_REVERB ? FK.rv_tail : fx.rv_left - 1u;
+    }
+    fx.was = on;
+    fx.st0 = st0;
+    fx.st1 = st1;
+    for (sbk = 0; sbk < ns; sbk++) {     /* LEVEL and PAN, the peak, the scope */
+        const cstep_t *c0 = &cst[sbk];
+        float gl1 = c0->gl1, gr1 = c0->gr1, pinc = c0->pinc, kl = ogl * outg, kr = ogr * outg;
+        int ease = gl1 != ogl || gr1 != ogr;
+        for (j = 0; j < 8u; j++) {
+            float sl = l[sbk * SB + j], sr = st ? r[sbk * SB + j] : sl;
+            if (ease) {                  /* (eased across the step's 8 samples) */
+                float t = (float)(j + 1u) * 0.125f;
+                sl *= (ogl + (gl1 - ogl) * t) * outg;
+                sr *= (ogr + (gr1 - ogr) * t) * outg;
             } else {                     /* (as eased from a gain to itself) */
                 sl *= kl;
                 sr *= kr;
@@ -1915,12 +2425,8 @@ PLAT_RAM_CODE __attribute__((flatten)) static void out_pass(float *l, float *r, 
         ogl = gl1;
         ogr = gr1;
     }
-    env = e;
-    stage = stg;
-    vel_g = vg;
     ph0 = p0;
     scope_w = sw;
-    sub_ph = sph;
     out_gl = ogl;
     out_gr = ogr;
     u.u = pkb;
@@ -2044,6 +2550,8 @@ static void passes(float *l, float *r, uint32_t n)
     STAMP(DSP_PR_CHAINW + 1);
     PLAT_FAR(out_pass)(l, r, n);
     STAMP(DSP_PR_OUT + 1);
+    PLAT_FAR(fx_pass)(l, r, n);
+    STAMP(DSP_PR_FX + 1);
 #if FM1B_CPU2                            /* SETUP's WAITS: the share of the block's time spent waiting, over ~0.2 s */
     wait_avg += ((float)waited * (100.0f * FS / (float)PLAT_TICKS_PER_US / 1e6f) / (float)n - wait_avg) * 0.015f;
     dv.wait_pct = wait_avg;
@@ -2066,6 +2574,158 @@ static int patch_seen(void)
     for (k = 0; k < sizeof(patch_t) / 4u; k++) d |= a[k] ^ b[k];
     for (k = sizeof(patch_t) & ~3u; k < sizeof(patch_t); k++) d |= (uint32_t)(ab[k] ^ bb[k]);
     return d == 0u;
+}
+
+/* the effects' laws */
+float dsp_rate_hz(uint32_t rate) { return 0.1f * fm_exp2f((float)(int32_t)rate / 100.0f * 6.6438562f); }   /* x 100 */
+float dsp_size_s(uint32_t size) { return 0.25f * fm_exp2f((float)(int32_t)size / 100.0f * 3.3219281f); }   /* x 10 */
+float dsp_lowcut_hz(uint32_t v) { return 20.0f * fm_exp2f((float)(int32_t)v / 100.0f * 5.6438562f); }   /* x 50 */
+float dsp_submono_hz(uint32_t v) { return 40.0f * fm_exp2f((float)(int32_t)v / 100.0f * 3.3219281f); }   /* 120: 48 */
+float dsp_tilt_db(int32_t v) { return (float)v * 0.06f; }
+float dsp_sqtime_x(uint32_t v) { return fm_exp2f((float)(int32_t)v / 100.0f * 3.0f); }
+
+/* a TPT state-variable filter's coefficients for fc (Q 1/sqrt 2): a1, a2, a3 */
+static void svf_set(float fc, float *a)
+{
+    float g = fm_tanf(FM_PI * fm_minf(fc, 0.45f * FS) / FS);
+    a[0] = 1.0f / (1.0f + g * (g + 1.41421356f));
+    a[1] = g * a[0];
+    a[2] = g * a[1];
+}
+
+static uint32_t pct(uint32_t v) { return v <= 100u ? v : 100u; }
+
+/* the effects' settings for the block: which are in (a knob up, or the matrix moving it), their laws */
+static void fx_settings(void)
+{
+    uint32_t on = 0u, b;
+    float t = (float)clamp(P.tone, -100, 100) / 100.0f, c = (float)(int32_t)pct(P.chorus) / 100.0f, x, rt;
+    FK.a[0] = (float)(int32_t)pct(P.dirt) / 100.0f;
+    FK.a[1] = (float)(int32_t)pct(P.phaser) / 100.0f;
+    FK.a[2] = (float)(int32_t)pct(P.sqdepth) / 100.0f;
+    FK.a[3] = (float)(int32_t)pct(P.reverb) / 100.0f;
+    if (P.dirt || (dmask & DM(D_DIRT))) on |= FX_DIRT;
+    if (P.phaser || (dmask & DM(D_PHASER))) on |= FX_PHASER;
+    if (P.chorus) on |= FX_CHORUS;
+    if (P.sqdepth || (dmask & DM(D_SQUASH))) on |= FX_SQUASH;
+    if (P.lowcut) on |= FX_LOWCUT;
+    if (P.tilt) on |= FX_TILT;
+    if (P.submono) on |= FX_SUBMONO;
+    if (P.reverb || (dmask & DM(D_REVERB))) on |= FX_REVERB;
+    FK.on = on;
+    FK.dt = P.dtype < DT_N ? P.dtype : DT_SOFT;
+    if (FK.dt == DT_HARD) {              /* DIRT's curve: HARD's, else SOFT's (TUBE's top half) */
+        FK.off = 0.5f;
+        FK.c2 = 0.5f;
+        FK.c4 = 0.0f;
+        FK.e1 = 1.0f;
+        FK.e3 = 0.0f;
+    } else {
+        FK.off = 0.375f;
+        FK.c2 = 0.75f;
+        FK.c4 = -0.125f;
+        FK.e1 = 1.5f;
+        FK.e3 = -0.5f;
+    }
+    FK.tube = FK.dt == DT_TUBE;
+    FK.an = FK.tube ? TUBE_A : 1.0f;
+    FK.ian = 1.0f / FK.an;
+    FK.ian2 = FK.ian * FK.ian;
+    FK.tone = P.tone < 0 ? 1u : P.tone > 0 ? 2u : 0u;
+    svf_set(FK.tone == 1u ? 18000.0f * fm_exp2f(4.7f * t) : 1500.0f, FK.t);   /* dark: 18 kHz .. 690 Hz */
+    FK.t[3] = t;                         /* bright: up to +6 dB */
+    FK.ph_inc = dsp_rate_hz(P.phrate) * STEP_DT;
+    if (P.cmode == CM_FLANGER) {         /* 0.3 .. 4 ms, a third as fast, feeding back */
+        FK.ch_inc = dsp_rate_hz(P.crate) * STEP_DT * (1.0f / 3.0f);
+        FK.cdm = 0.0011f * FS;
+        FK.cdx = 1.87f;
+        FK.cw = 0.6f * fm_minf(1.0f, 3.0f * c);
+        FK.cfb = 0.5f * c;
+        FK.coff = 0.25f;
+    } else {                             /* 12 ms, give or take 0.5 .. 3 */
+        FK.ch_inc = dsp_rate_hz(P.crate) * STEP_DT;
+        FK.cdm = 0.012f * FS;
+        FK.cdx = fm_log2f(1.0f + (0.0005f + 0.0025f * c) / 0.012f);
+        FK.cw = 0.6f * fm_minf(1.0f, 2.0f * c);
+        FK.cfb = 0.0f;
+        FK.coff = 0.5f;
+    }
+    svf_set(120.0f, FK.s1);
+    svf_set(2500.0f, FK.s2);
+    x = dsp_sqtime_x(P.sqtime);
+    for (b = 0; b < 3u; b++) FK.sq_rl[b] = 1.0f - fm_expf(-STEP_DT / (SQ_RL[b] * x));
+    FK.sq_up = 0.76f * (float)(int32_t)(100u - pct(P.squp)) / 100.0f;      /* 4:1 */
+    FK.sq_dn = 0.98485f * (float)(int32_t)(100u - pct(P.sqdown)) / 100.0f;  /* 66:1 */
+    svf_set(dsp_lowcut_hz(P.lowcut), FK.lc);
+    svf_set(dsp_submono_hz(P.submono), FK.sm);
+    FK.tl[0] = 1.0f - fm_expf(-FM_TWO_PI * 700.0f / FS);
+    FK.tl[1] = fm_db2lin(-dsp_tilt_db(P.tilt));
+    FK.tl[2] = fm_db2lin(dsp_tilt_db(P.tilt));
+    rt = dsp_size_s(P.size);             /* each line loses 60 dB in SIZE's time; the highs sooner, more so big */
+    for (b = 0; b < 4u; b++) FK.rv_g[b] = 0.5f * fm_exp2f(-9.9657843f * (float)RV_LEN[3u + b] / (rt * FS));
+    FK.rv_d = 1.0f - fm_expf(-FM_TWO_PI * 6000.0f * fm_exp2f(-(float)(int32_t)pct(P.size) / 100.0f) / FS);
+    FK.rv_out = RV_OUT;
+    FK.rv_tail = (uint32_t)(int32_t)(rt * 1.5f * FS / 128.0f) + 2u;
+    fx.sub = (on & FX_PRE) && P.sub_clean;
+}
+
+/* for the screen: DIRT's curve now (the knob and the matrix's move: in at its first 10 %, as the sound) */
+void dsp_dirt_view(const float *x, float *y, uint32_t n)
+{
+    float d = FK.a[0], g, v, k, mx;
+    uint32_t i;
+    if (dmask & DM(D_DIRT)) d = fm_clampf(d + mod_v[D_DIRT], 0.0f, 1.0f);
+    g = fm_exp2f(6.0f * d);
+    v = g * DIRT_A0;
+    k = DIRT_A0 * fm_exp2f(-1.2f * d) / (v >= 1.0f ? 1.0f : v * (FK.e1 + FK.e3 * v * v));
+    mx = fm_minf(1.0f, 10.0f * d);
+    for (i = 0; i < n; i++) {
+        float c = dirt_c(fm_clampf(x[i] * g, -DIRT_LIM, DIRT_LIM), FK.an, FK.ian, FK.e1, FK.e3) * k;
+        y[i] = x[i] + mx * (c - x[i]);
+    }
+}
+
+/* the PHASER's gain at hz: the six allpasses at the sweep's place now, its depth now */
+float dsp_phaser_mag(float hz)
+{
+    float m = FK.a[1], wv = dv.ph_hz * (FM_PI / FS), T, a, w, cw, sw, nr, ni, dr, di, q, ar, ai, pr = 1.0f, pi = 0.0f;
+    uint32_t i;
+    if (dmask & DM(D_PHASER)) m = fm_clampf(m + mod_v[D_PHASER], 0.0f, 1.0f);
+    m *= 0.5f;
+    T = fm_tanf(wv);
+    a = (T - 1.0f) / (T + 1.0f);
+    w = FM_TWO_PI * fm_minf(hz, 0.5f * FS) / FS;
+    cw = fm_cosf(w);
+    sw = fm_sinf(w);
+    nr = a + cw;                         /* (a + e^-jw) / (1 + a e^-jw) */
+    ni = -sw;
+    dr = 1.0f + a * cw;
+    di = -a * sw;
+    q = 1.0f / (dr * dr + di * di);
+    ar = (nr * dr + ni * di) * q;
+    ai = (ni * dr - nr * di) * q;
+    for (i = 0; i < 6u; i++) {           /* to the sixth */
+        float t = pr * ar - pi * ai;
+        pi = pr * ai + pi * ar;
+        pr = t;
+    }
+    return fm_sqrtf((1.0f - m + m * pr) * (1.0f - m + m * pr) + m * pi * m * pi);
+}
+
+/* LOW CUT's and TILT's gain at hz */
+float dsp_eq_mag(float hz)
+{
+    float g = 1.0f;
+    if (P.lowcut) {
+        float q = hz / dsp_lowcut_hz(P.lowcut), q4 = q * q * q * q;
+        g = fm_sqrtf(q4 / (1.0f + q4));
+    }
+    if (P.tilt) {
+        float q = hz / 700.0f, gl = fm_db2lin(-dsp_tilt_db(P.tilt)), gh = fm_db2lin(dsp_tilt_db(P.tilt));
+        float re = (gl + gh * q * q) / (1.0f + q * q), im = q * (gh - gl) / (1.0f + q * q);
+        g *= fm_sqrtf(re * re + im * im);
+    }
+    return g;
 }
 
 static void block_settings(void)
@@ -2163,6 +2823,7 @@ static void block_settings(void)
         K.ra = fm_exp2f(-c);
         K.rb = K.bp * fm_exp2f(c);
     }
+    fx_settings();
 }
 
 /* The voice. Mono when WIDTH is 0 (every unison voice in the middle, the sub and noise always are): one channel
@@ -2241,7 +2902,22 @@ void dsp_render(float *l, float *r, uint32_t n)
         }
         shs[o].h = fm_flush(shs[o].h);
         for (v = 0; v < osc[o].n; v++) dv.uph[o][v] = (float)(int32_t)(osc[o].ph[v] >> 1) * (1.0f / 2147483648.0f);
+        {                                /* the effects' (a channel's: all floats) */
+            float *q = (float *)(void *)&fxc[o];
+            for (v = 0; v < sizeof(fxc_t) / sizeof(float); v++) q[v] = fm_flush(q[v]);
+        }
+        fx.sm[o] = fm_flush(fx.sm[o]);
+        fx.rh[o] = fm_flush(fx.rh[o]);
+        dv.ch_ms[o] = fxc[o].cd * (1000.0f / FS);
     }
+    for (v = 0; v < 4u; v++) fx.rl[v] = fm_flush(fx.rl[v]);
+    for (v = 0; v < 3u; v++) {           /* SQUASH: each band's level and gain, for its page */
+        fx.env[v] = fm_flush(fx.env[v]);
+        dv.sq_lv[v] = 6.0205999f * fm_log2f(fx.env[v] + 1e-9f);
+        dv.sq_gn[v] = 6.0205999f * fm_log2f(fm_maxf(fx.g[v], 1e-9f));
+    }
+    fx.rs = fm_flush(fx.rs);
+    dv.fx = FK.on | (fx.rv_left ? (uint32_t)FX_REVERB : 0u);
     sh_in_pk = K.mono ? shs[0].pk : fm_maxf(shs[0].pk, shs[1].pk);
     dv.env = env;
     dv.stage = stage;

@@ -15,6 +15,7 @@
 #include "dsp.h"
 
 _Static_assert(offsetof(patch_t, shape) == PATCH_V2, "0.2's patch is this one's start (dsp.h)");
+_Static_assert(offsetof(patch_t, dirt) == PATCH_V3, "0.2.7's patch is this one's start (dsp.h)");
 
 /* ---------------------------------------------------------------------------------------------- colours --- */
 #define UC_BG RGB(7, 9, 12)
@@ -189,6 +190,11 @@ static int patch_valid(const patch_t *p)
     for (o = 0; o < 2u; o++)
         if (p->warp[o] >= WP_N || p->wamt[o] > 100u) return 0;
     if (p->shape > 100u || p->shdry > 100u || p->place >= PL_N) return 0;
+    if (p->dirt > 100u || p->dtype >= DT_N || p->phaser > 100u || p->phrate > 100u || p->tone < -100 ||
+        p->tone > 100 || p->chorus > 100u || p->cmode >= CM_N || p->crate > 100u || p->reverb > 100u ||
+        p->size > 100u || p->sqdepth > 100u || p->sqtime > 100u || p->squp > 100u || p->sqdown > 100u ||
+        p->lowcut > 100u || p->submono > 100u || p->tilt < -100 || p->tilt > 100)
+        return 0;
     return p->bpitch >= -24 && p->bpitch <= 24 && p->beat <= 100u && p->beat_mode < BM_N && p->width <= 100u &&
            p->blend <= 100u && p->mix <= 100u && p->sub <= 100u && p->sub_wave < SUB_N && p->sub_clean <= 1u &&
            p->noise <= 100u && p->shaper < SH_N && p->drive <= 100u && p->ftype < F_N && p->cutoff <= 100u &&
@@ -304,12 +310,12 @@ static void session_load(void)
     if (!ok) session_defaults();
     if (ses.cores != 1u) ses.cores = 2u;   /* (0.2's: two) */
     disk = ses;
-    for (i = 0; i < NPATCH; i++) {     /* (0.2's patches are shorter: the rest 0, the shaper as it sounded) */
+    for (i = 0; i < NPATCH; i++) {     /* (0.2's and 0.2.7's are shorter: the rest 0, as they sounded) */
         uint32_t k;
         int n;
         for (k = 0; k < sizeof bank[i]; k++) ((uint8_t *)&bank[i])[k] = 0;
         n = plat_store_load(OBJ_PATCH0 + i, &bank[i], sizeof bank[i]);
-        saved[i] = (n == (int)sizeof bank[i] || n == (int)PATCH_V2) && patch_valid(&bank[i]);
+        saved[i] = (n == (int)sizeof bank[i] || n == (int)PATCH_V2 || n == (int)PATCH_V3) && patch_valid(&bank[i]);
         if (!saved[i]) factory(i, &bank[i]);
     }
 }

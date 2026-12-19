@@ -61,7 +61,18 @@ def main():
                 if tgt <= addr and tgt >= body[0][0]:
                     n = sum(1 for a, _ in body if tgt <= a <= addr)
                     loops.append((tgt, addr, n))
-        print(f"\n== {name}: {len(body)} instructions; calls: {', '.join(sorted(set(calls))) or 'none'}")
+        frame = 0                        # the prologue's stack: its pushes (4 B a register) and sp += -N
+        for addr, ins in body[:12]:
+            m = re.search(r"\[--sp\] = \{([^}]*)\}", ins)
+            if m:
+                for part in m.group(1).split(","):
+                    r = re.findall(r"\d+", part)
+                    frame += 4 * (int(r[1]) - int(r[0]) + 1 if len(r) == 2 and "-" in part else 1)
+            m = re.search(r"\bsp \+= -(\d+)", ins)
+            if m:
+                frame += int(m.group(1))
+        print(f"\n== {name}: {len(body)} instructions, {frame} B of stack; calls: "
+              f"{', '.join(sorted(set(calls))) or 'none'}")
         for tgt, end, n in loops:
             print(f"   loop {tgt:08x}..{end:08x}: {n} instructions")
     for name in listing:
