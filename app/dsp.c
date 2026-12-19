@@ -18,6 +18,11 @@
 #define FS DSP_FS
 #define FS2 (2.0f * DSP_FS)
 #define SB 8u                            /* output frames a control step */
+#if defined(__clang__)                   /* a loop kept rolled: one copy of its body in the RAM code */
+#define ROLLED _Pragma("clang loop unroll(disable)")
+#else
+#define ROLLED
+#endif
 #define NLEV 9u
 /* each level's table: 2^TBITS points of 16 bits, THARM harmonics at most. Linear interpolation makes images of the
  * harmonics around multiples of the table's own rate (its points times the note); a table many points long for its
@@ -1996,8 +2001,8 @@ static inline __attribute__((always_inline)) void fx_dirt(float *x, fxc_t *s, ui
     float v0 = s->v1, f0 = s->f1, an = FK.an, ian = FK.ian, ian2 = FK.ian2, off = FK.off, c2 = FK.c2, c4 = FK.c4;
     float e1 = FK.e1, e3 = FK.e3;
     uint32_t sbk, j, i, n = ns * SB;
-    for (sbk = 0; sbk < ns; sbk++)
-        for (j = 0; j < SB; j++) {
+    ROLLED for (sbk = 0; sbk < ns; sbk++)
+        ROLLED for (j = 0; j < SB; j++) {
             float v, f1, dd;
             i = sbk * SB + j;
             v = fm_clampf(x[i] * g[sbk], -DIRT_LIM, DIRT_LIM);
@@ -2012,7 +2017,7 @@ static inline __attribute__((always_inline)) void fx_dirt(float *x, fxc_t *s, ui
     if (FK.tone) {                       /* TONE: dark, a low-pass from 18 kHz down; bright, a shelf from 1.5 kHz */
         float t1 = s->t1, t2 = s->t2, a1 = FK.t[0], a2 = FK.t[1], a3 = FK.t[2], sh = FK.t[3];
         int dark = FK.tone == 1u;
-        for (i = 0; i < n; i++) {
+        ROLLED for (i = 0; i < n; i++) {
             float y = w[i], v3 = y - t2, v1 = a1 * t1 + a2 * v3, v2 = t2 + a2 * t1 + a3 * v3;
             t1 = 2.0f * v1 - t1;
             t2 = 2.0f * v2 - t2;
@@ -2023,7 +2028,7 @@ static inline __attribute__((always_inline)) void fx_dirt(float *x, fxc_t *s, ui
     }
     if (FK.tube) {                       /* TUBE: its DC out (10 Hz) */
         float px = s->dx, py = s->dy;
-        for (i = 0; i < n; i++) {
+        ROLLED for (i = 0; i < n; i++) {
             float y = w[i] - px + 0.998575f * py;
             px = w[i];
             w[i] = py = y;
@@ -2031,8 +2036,8 @@ static inline __attribute__((always_inline)) void fx_dirt(float *x, fxc_t *s, ui
         s->dx = px;
         s->dy = py;
     }
-    for (sbk = 0; sbk < ns; sbk++)
-        for (j = 0; j < SB; j++) {
+    ROLLED for (sbk = 0; sbk < ns; sbk++)
+        ROLLED for (j = 0; j < SB; j++) {
             i = sbk * SB + j;
             x[i] += mx[sbk] * (w[i] - x[i]);
         }
@@ -2045,9 +2050,9 @@ static inline __attribute__((always_inline)) void fx_phaser(float *x, float *z, 
 {
     float s0 = z[0], s1 = z[1], s2 = z[2], s3 = z[3], s4 = z[4], s5 = z[5], s6 = z[6];
     uint32_t sbk, j;
-    for (sbk = 0; sbk < ns; sbk++) {
+    ROLLED for (sbk = 0; sbk < ns; sbk++) {
         float k = a[sbk], m = mx[sbk], u = 1.0f + 0.4f * m;   /* (u: what the notches take, back) */
-        for (j = 0; j < SB; j++) {
+        ROLLED for (j = 0; j < SB; j++) {
             float in = x[sbk * SB + j], y0, y1, y2, y3, y4, y5;
             y0 = k * (in - s1) + s0;
             y1 = k * (y0 - s2) + s1;
@@ -2081,9 +2086,9 @@ static inline __attribute__((always_inline)) void fx_chorus(float *x, float *bf,
 {
     float hz = s->chp, tap = s->cfb, dc = s->cd, cw = FK.cw, fb = FK.cfb;
     uint32_t sbk, j;
-    for (sbk = 0; sbk < ns; sbk++) {
+    ROLLED for (sbk = 0; sbk < ns; sbk++) {
         float dd = (d[sbk] - dc) * 0.125f;
-        for (j = 0; j < SB; j++) {
+        ROLLED for (j = 0; j < SB; j++) {
             float in = x[sbk * SB + j], fr, a0;
             uint32_t di;
             hz += (in - hz) * CH_HPK;
@@ -2109,13 +2114,13 @@ static inline __attribute__((always_inline)) void fx_squash(float *l, float *r, 
 {
     static float bd[2][3][SB], lvd[2][2][SB], acc[2][SB];   /* (static: the audio interrupt's stack is small) */
     uint32_t sbk, c, j, b;
-    for (sbk = 0; sbk < ns; sbk++) {
+    ROLLED for (sbk = 0; sbk < ns; sbk++) {
         float dp = cst[sbk].fxa[2];
-        for (c = 0; c < nch; c++) {
+        ROLLED for (c = 0; c < nch; c++) {
             const float *x = (c ? r : l) + sbk * SB;
             fxc_t *s = &fxc[c];
             float a1 = s->s1[0], a2 = s->s1[1], b1 = s->s2[0], b2 = s->s2[1], z1 = s->sd[0], z2 = s->sd[1];
-            for (j = 0; j < SB; j++) {
+            ROLLED for (j = 0; j < SB; j++) {
                 float in = x[j], v3 = in - a2, v1 = FK.s1[0] * a1 + FK.s1[1] * v3;
                 float v2 = a2 + FK.s1[1] * a1 + FK.s1[2] * v3, rest;
                 a1 = 2.0f * v1 - a1;
@@ -2143,12 +2148,12 @@ static inline __attribute__((always_inline)) void fx_squash(float *l, float *r, 
             s->sd[0] = z1;
             s->sd[1] = z2;
         }
-        for (b = 0; b < 3u; b++) {
+        ROLLED for (b = 0; b < 3u; b++) {
             uint32_t m = 0u;
             float e = fx.env[b], p, lv, gd = 0.0f, gu = 0.0f, gt, g0, dg;
             fm_bits_t u;
-            for (c = 0; c < nch; c++)
-                for (j = 0; j < SB; j++) {
+            ROLLED for (c = 0; c < nch; c++)
+                ROLLED for (j = 0; j < SB; j++) {
                     u.f = b ? lvd[c][b - 1u][j] : bd[c][0][j];
                     if ((u.u & 0x7FFFFFFFu) > m) m = u.u & 0x7FFFFFFFu;
                 }
@@ -2163,17 +2168,17 @@ static inline __attribute__((always_inline)) void fx_squash(float *l, float *r, 
             gt = 1.0f + dp * (fm_exp2f((gd + gu + SQ_MK[b]) * 0.16609640f) - 1.0f);
             g0 = fm_minf(gt, fx.g[b]);   /* (pulled down at once: the step's peak is already in the level) */
             dg = (gt - g0) * 0.125f;
-            for (c = 0; c < nch; c++) {
+            ROLLED for (c = 0; c < nch; c++) {
                 float gg = g0;
-                for (j = 0; j < SB; j++) {
+                ROLLED for (j = 0; j < SB; j++) {
                     gg += dg;
                     acc[c][j] += bd[c][b][j] * gg;
                 }
             }
             fx.g[b] = gt;
         }
-        for (c = 0; c < nch; c++)
-            for (j = 0; j < SB; j++) (c ? r : l)[sbk * SB + j] = acc[c][j];
+        ROLLED for (c = 0; c < nch; c++)
+            ROLLED for (j = 0; j < SB; j++) (c ? r : l)[sbk * SB + j] = acc[c][j];
     }
 }
 
@@ -2183,7 +2188,7 @@ static inline __attribute__((always_inline)) void fx_eq(float *x, fxc_t *s, uint
     uint32_t i;
     if (on & FX_LOWCUT) {
         float a1 = s->lc[0], a2 = s->lc[1], c1 = FK.lc[0], c2 = FK.lc[1], c3 = FK.lc[2];
-        for (i = 0; i < n; i++) {
+        ROLLED for (i = 0; i < n; i++) {
             float in = x[i], v3 = in - a2, v1 = c1 * a1 + c2 * v3, v2 = a2 + c2 * a1 + c3 * v3;
             a1 = 2.0f * v1 - a1;
             a2 = 2.0f * v2 - a2;
@@ -2194,7 +2199,7 @@ static inline __attribute__((always_inline)) void fx_eq(float *x, fxc_t *s, uint
     }
     if (on & FX_TILT) {
         float z = s->tl, k = FK.tl[0], gl = FK.tl[1], gh = FK.tl[2];
-        for (i = 0; i < n; i++) {
+        ROLLED for (i = 0; i < n; i++) {
             float in = x[i];
             z += (in - z) * k;
             x[i] = z * gl + (in - z) * gh;
@@ -2213,9 +2218,9 @@ static inline __attribute__((always_inline)) void fx_reverb(float *l, float *r, 
     fm_bits_t u;
     for (k = 0; k < 7u; k++) ix[k] = fx.ri[k];
     for (k = 0; k < 4u; k++) z[k] = fx.rl[k];
-    for (sbk = 0; sbk < ns; sbk++) {
+    ROLLED for (sbk = 0; sbk < ns; sbk++) {
         float t = fed ? cst[sbk].fxa[3] : 0.0f, ds = (t * t - rs) * 0.125f;
-        for (j = 0; j < SB; j++) {
+        ROLLED for (j = 0; j < SB; j++) {
             uint32_t i = sbk * SB + j;
             float x, a, b, c, e, ol;
             rs += ds;
@@ -2293,12 +2298,12 @@ static void fx_prep(const float *l, uint32_t n)
     fx.st0 = fs.st0;
     fx.st1 = fs.st1;
     if (on & FX_DIRT) {
-        for (sbk = 0; sbk < ns; sbk++) {
+        ROLLED for (sbk = 0; sbk < ns; sbk++) {
             float d = cst[sbk].fxa[0], v = (fs.dg[sbk] = fm_exp2f(6.0f * d)) * DIRT_A0;   /* 0 .. 36 dB */
             fs.dk[sbk] = DIRT_A0 * fm_exp2f(-1.2f * d) / (v >= 1.0f ? 1.0f : v * (FK.e1 + FK.e3 * v * v));
             fs.dm[sbk] = fm_minf(1.0f, 10.0f * d);
         }
-        for (c = 0; c < 2u; c++) {
+        ROLLED for (c = 0; c < 2u; c++) {
             if (!(fx.was & FX_DIRT)) {   /* starting: from where the sound is */
                 fxc[c].v1 = fm_clampf(l[0] * fs.dg[0], -DIRT_LIM, DIRT_LIM);
                 fxc[c].t1 = fxc[c].t2 = fxc[c].dx = fxc[c].dy = 0.0f;
@@ -2310,7 +2315,7 @@ static void fx_prep(const float *l, uint32_t n)
     }
     if (on & FX_PHASER) {                /* its LFO a smoothed triangle, the sweep in octaves */
         float f = 0.0f;
-        for (sbk = 0; sbk < ns; sbk++) {
+        ROLLED for (sbk = 0; sbk < ns; sbk++) {
             float p = fx.ph + FK.ph_inc, t, sm, wv, T;
             if (p >= 1.0f) p -= 1.0f;
             fx.ph = p;
@@ -2324,15 +2329,15 @@ static void fx_prep(const float *l, uint32_t n)
         }
         dv.ph_hz = f;
         if (!(fx.was & FX_PHASER))
-            for (c = 0; c < 2u; c++)
+            ROLLED for (c = 0; c < 2u; c++)
                 for (j = 0; j < 7u; j++) fxc[c].ap[j] = 0.0f;
     }
     if (on & FX_CHORUS) {                /* the right's LFO a quarter (FLANGER) or half (CHORUS) behind */
-        for (sbk = 0; sbk < ns; sbk++) {
+        ROLLED for (sbk = 0; sbk < ns; sbk++) {
             float p = fx.ch + FK.ch_inc;
             if (p >= 1.0f) p -= 1.0f;
             fx.ch = p;
-            for (c = 0; c < 2u; c++) {
+            ROLLED for (c = 0; c < 2u; c++) {
                 float q = c ? p + FK.coff : p, t, sm;
                 if (q >= 1.0f) q -= 1.0f;
                 t = 1.0f - 4.0f * fm_fabsf(q - 0.5f);
@@ -2342,21 +2347,21 @@ static void fx_prep(const float *l, uint32_t n)
         }
         if (!(fx.was & FX_CHORUS)) {     /* starting: the lines empty, the taps where they'll be */
             for (j = 0; j < CH_N; j++) ch_buf[0][j] = ch_buf[1][j] = 0.0f;
-            for (c = 0; c < 2u; c++) {
+            ROLLED for (c = 0; c < 2u; c++) {
                 fxc[c].chp = fxc[c].cfb = 0.0f;
                 fxc[c].cd = fs.cd[c][0];
             }
         }
     }
     if ((on & FX_SQUASH) && !(fx.was & FX_SQUASH)) {   /* starting: the bands at rest, the gains at 1 */
-        for (c = 0; c < 2u; c++)
+        ROLLED for (c = 0; c < 2u; c++)
             for (j = 0; j < 2u; j++) fxc[c].s1[j] = fxc[c].s2[j] = fxc[c].sd[j] = 0.0f;
-        for (b = 0; b < 3u; b++) {
+        ROLLED for (b = 0; b < 3u; b++) {
             fx.env[b] = 0.0f;
             fx.g[b] = 1.0f;
         }
     }
-    for (c = 0; c < 2u; c++) {
+    ROLLED for (c = 0; c < 2u; c++) {
         if ((on & FX_LOWCUT) && !(fx.was & FX_LOWCUT)) fxc[c].lc[0] = fxc[c].lc[1] = 0.0f;
         if ((on & FX_TILT) && !(fx.was & FX_TILT)) fxc[c].tl = l[0];
     }
@@ -2374,24 +2379,24 @@ PLAT_RAM_CODE __attribute__((flatten)) static void fx_pass(float *l, float *r, u
     float *scope = dsp_scope;
     fm_bits_t u;
     if (on & FX_DIRT)
-        for (c = 0; c <= st0; c++) fx_dirt(c ? r : l, &fxc[c], ns, fs.dg, fs.dk, fs.dm, w);
+        ROLLED for (c = 0; c <= st0; c++) fx_dirt(c ? r : l, &fxc[c], ns, fs.dg, fs.dk, fs.dm, w);
     if (on & FX_PHASER)
-        for (c = 0; c <= st0; c++) fx_phaser(c ? r : l, fxc[c].ap, ns, fs.pa, fs.pm);
+        ROLLED for (c = 0; c <= st0; c++) fx_phaser(c ? r : l, fxc[c].ap, ns, fs.pa, fs.pm);
     if (on & FX_CHORUS) {
         if (!st0)
-            for (i = 0; i < n; i++) r[i] = l[i];
-        for (c = 0; c < 2u; c++) fx_chorus(c ? r : l, ch_buf[c], &fxc[c], ns, fs.cd[c], fx.cw);
+            ROLLED for (i = 0; i < n; i++) r[i] = l[i];
+        ROLLED for (c = 0; c < 2u; c++) fx_chorus(c ? r : l, ch_buf[c], &fxc[c], ns, fs.cd[c], fx.cw);
         fx.cw = (fx.cw + n) & (CH_N - 1u);
     }
     if (on & FX_SQUASH) fx_squash(l, r, ns, 1u + st1);
     if (fx.sub)                          /* the CLEAN sub joins */
-        for (c = 0; c <= st1; c++)
-            for (i = 0; i < n; i++) (c ? r : l)[i] += sub_b[i];
+        ROLLED for (c = 0; c <= st1; c++)
+            ROLLED for (i = 0; i < n; i++) (c ? r : l)[i] += sub_b[i];
     if (on & (FX_LOWCUT | FX_TILT))
-        for (c = 0; c <= st1; c++) fx_eq(c ? r : l, &fxc[c], n, on);
+        ROLLED for (c = 0; c <= st1; c++) fx_eq(c ? r : l, &fxc[c], n, on);
     if ((on & FX_SUBMONO) && st1) {      /* SUB MONO: the sides below its frequency out */
         float a1 = fx.sm[0], a2 = fx.sm[1], c1 = FK.sm[0], c2 = FK.sm[1], c3 = FK.sm[2];
-        for (i = 0; i < n; i++) {        /* (the side less its high-pass: its lows, 12 dB an octave) */
+        ROLLED for (i = 0; i < n; i++) {        /* (the side less its high-pass: its lows, 12 dB an octave) */
             float sd = 0.5f * (l[i] - r[i]), v3 = sd - a2, v1 = c1 * a1 + c2 * v3, v2 = a2 + c2 * a1 + c3 * v3;
             a1 = 2.0f * v1 - a1;
             a2 = 2.0f * v2 - a2;
@@ -2405,12 +2410,12 @@ PLAT_RAM_CODE __attribute__((flatten)) static void fx_pass(float *l, float *r, u
     st = st1;
     if ((on & FX_REVERB) || fx.rv_left) {   /* (rings on, unfed, until its tail has died) */
         if (!st)
-            for (i = 0; i < n; i++) r[i] = l[i];
+            ROLLED for (i = 0; i < n; i++) r[i] = l[i];
         st = 1u;
         fx_reverb(l, r, ns, on & FX_REVERB);
         fx.rv_left = on & FX_REVERB ? FK.rv_tail : fx.rv_left - 1u;
     }
-    for (sbk = 0; sbk < ns; sbk++) {     /* LEVEL and PAN, the peak, the scope */
+    ROLLED for (sbk = 0; sbk < ns; sbk++) {     /* LEVEL and PAN, the peak, the scope */
         const cstep_t *c0 = &cst[sbk];
         float gl1 = c0->gl1, gr1 = c0->gr1, pinc = c0->pinc, kl = ogl * outg, kr = ogr * outg;
         int ease = gl1 != ogl || gr1 != ogr;

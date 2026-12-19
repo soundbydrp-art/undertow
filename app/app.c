@@ -961,8 +961,6 @@ static void algo_info(uint32_t page, const char **label, const char **val)
     case PG_VOICE: *label = "MODE"; *val = MODE_NAME[P.mode]; break;
     case PG_COLOUR: *label = "DIRT"; *val = DT_NAME[P.dtype < DT_N ? P.dtype : 0]; break;
     case PG_SPACE: *label = "MODE"; *val = CM_NAME[P.cmode < CM_N ? P.cmode : 0]; break;
-    case PG_SQUASH: *label = "THREE BANDS"; *val = "120 HZ, 2.5 KHZ"; break;
-    case PG_OUT: *label = "AFTER IT ALL"; *val = "EQ AND LEVEL"; break;
     case PG_SETUP: *label = "MIDI IN"; *val = CHAN_NAME[ses.chan]; break;
     case PG_CPU: *label = "EACH PART OF A BLOCK"; *val = "2.9 MS"; break;
     default: if (!move_algo_info(page, label, val)) { *label = ""; *val = ""; } break;
@@ -2060,11 +2058,14 @@ static void draw_space(uint16_t ac)
 static void draw_squash(uint16_t ac)
 {
     static const char *const BAND[3] = {"LOW", "MID", "HIGH"};
-    enum { TOP = 40, BOT = 136 };                    /* 0 dB .. -60 dB */
+    enum { TOP = 50, BOT = 136 };                    /* 0 dB .. -60 dB */
     int on = fx_live(8u, P.sqdepth, D_SQUASH);
     uint32_t b;
     char t[12];
-    chip(ac);
+    cv_text(10, 7, &FONT_XS, "LOUD BANDS PULLED DOWN,", UC_LBL);
+    cv_text(10, 20, &FONT_XS, "QUIET ONES LIFTED UP", UC_LBL);
+    text_c(34 + 34 + 14, BOT + 5, &FONT_T, "120", UC_DEAD);   /* (where the bands meet) */
+    text_c(34 + 62 + 34 + 14, BOT + 5, &FONT_T, "2.5K", UC_DEAD);
     hdash(20, 220, TOP + iround(30.0f / 60.0f * (float)(BOT - TOP)), UC_GRID2);
     hdash(20, 220, TOP + iround(42.0f / 60.0f * (float)(BOT - TOP)), UC_GRID2);
     text_r(236, TOP + iround(30.0f / 60.0f * (float)(BOT - TOP)) - 10, &FONT_T, "DOWN", UC_LBL);
@@ -2094,11 +2095,12 @@ static void draw_squash(uint16_t ac)
 /* OUT: LOW CUT and TILT together, the part SUB MONO centres shaded, LEVEL and the peak going out */
 static void draw_out(uint16_t ac)
 {
-    const int32_t top = 40, bot = 136, mid = (top + bot) / 2;   /* +12 .. -12 dB */
+    const int32_t top = 52, bot = 136, mid = (top + bot) / 2;   /* +12 .. -12 dB */
     int32_t x, px = 0, py = 0;
     char t[32], b[12];
     const char *u;
-    chip(ac);
+    cv_text(10, 7, &FONT_XS, "AFTER IT ALL:", UC_LBL);
+    cv_text(10, 20, &FONT_XS, "LOW CUT, TILT, SUB MONO", UC_LBL);
     if (P.submono) {
         float f = dsp_submono_hz(P.submono);
         int32_t xm = clamp(x_of_f(f), 10, 229);
@@ -2109,7 +2111,7 @@ static void draw_out(uint16_t ac)
         text_cat(t, b);
         text_cat(t, " ");
         text_cat(t, u);
-        cv_text(12, top + 2, &FONT_T, t, UC_LAV);
+        cv_text(12, top - 11, &FONT_T, t, UC_LAV);
     }
     cv_rect(10, mid, 220, 1, UC_GRID2);
     cv_rect(x_of_f(100.0f), top, 1, bot - top, UC_GRID);
