@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Andy (soundbydrp-art) */
 /* UNDERTOW's voice: two oscillators of up to 8 unison voices beating against each other, a sub and noise, the shaper
- * (eight algorithms, before or after the filter), the filter (LP24 ladder, LP12, BP, HP), the AMP envelope; one note
- * at a time, MONO or LEGATO, with glide.
+ * (eight algorithms, before or after the filter), the filter (LP24 ladder, LP12, BP, HP, NOTCH, COMB, FORMANT), the AMP
+ * envelope; one note at a time, MONO or LEGATO, with glide; then the effects (DIRT, PHASER, CHORUS or FLANGER, SQUASH,
+ * LOW CUT, TILT, SUB MONO, REVERB) and LEVEL and PAN.
  * The patch P is the UI's to write (a byte at a time); everything else here is the render's: call the note functions
  * from the render (app.c queues the keys to it). dv is what the screen reads back. */
 #pragma once
@@ -17,8 +18,9 @@ enum { W_SAW, W_SQUARE, W_TRI, W_SINE, W_PULSE, W_N };
 /* WARP: how each voice's cycle is bent before it sounds, by AMOUNT (0: not at all) */
 enum { WP_SYNC, WP_BEND, WP_PWM, WP_MIRROR, WP_QUANT, WP_PD, WP_FM, WP_RM, WP_N };
 /* the filter: LP24 (the ladder), LP12, BP, HP and NOTCH (the state-variable filter), COMB (tuned to the note: MORPH from
- * positive feedback through to negative, an octave down and hollow) and FORMANT (three vowel peaks: MORPH glides A, E,
- * I, O, U). COMB's and FORMANT's CUTOFF is a pitch: 50 as set (at C2; with KEY 100, every note), half a semitone a step */
+ * the open tube, every harmonic, to the closed one, the odd ones: hollow) and FORMANT (three vowel peaks: MORPH glides
+ * A, E, I, O, U). COMB's and FORMANT's CUTOFF is a pitch: 50 as set (at C2; with KEY 100, every note), half a semitone
+ * a step */
 enum { F_LP24, F_LP12, F_BP, F_HP, F_NOTCH, F_COMB, F_FORMANT, F_N };
 enum { SUB_SINE1, SUB_SINE2, SUB_TRI1, SUB_TRI2, SUB_N };   /* a sine or triangle, one or two octaves down */
 enum { PH_FREE, PH_RESET, PH_RANDOM, PH_N };

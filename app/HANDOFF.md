@@ -1,10 +1,10 @@
 # UNDERTOW — handoff
 
-Paste this into a new session to resume. Last updated 2026-12-15 (phase 3 is under way: the render runs in passes
-on two cores; 0.2.5-beta trimmed it (ORIGIN 16 % on one core, SWARM 23 % on two); the eight warps are out (0.2.6-beta,
-Andy: "warp all sorted"); the eight shapers (SHAPER page: ALGORITHM, DRIVE, SHAPE, MIX, PLACE) and the filters NOTCH,
-COMB and FORMANT (with MORPH) are built; Andy heard both demos ("sick stuff") but has not published 0.2.7-beta yet, so
-it carries both. Next: the effects).
+Paste this into a new session to resume. Last updated 2026-12-19 (phase 3's sound is built: the render runs in
+passes on two cores; the warps (0.2.6-beta), the shapers and NOTCH, COMB and FORMANT (0.2.7-beta, published 19 Dec)
+are out; the effects (DIRT, PHASER, CHORUS/FLANGER, SQUASH, LOW CUT, TILT, SUB MONO, REVERB on the FX button's four
+pages) are built and checked on the device build: 0.2.8-beta is ready for Andy to publish. Next: the filthy factory
+patches, then phase 4).
 
 ## What it is
 Andy's own firmware for his M-VAVE FM-1 (newer hardware: UC25HQ80 flash, JEDEC B3 60 14, which current fm1-base
@@ -70,12 +70,16 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   18,944 B; bebc95a's ctl_pass held osc_step twice, 3,608 instructions, now one call in a loop, 3,014), RAM 63,264
   B; no 64-bit multiply beside a load; no calls out of RAM. A demo of the warps (ORIGIN at CUTOFF 70, each warp's AMOUNT swept up and
   down) went to Andy as an MP3 (made with the simulator: /home/claude/work/warpdemo/demo.txt).
-- 0.2.7-beta: ready, not published (main: the shapers from 5e95284, the filters from aaf7b10, the docs after). The
-  eight shapers and NOTCH, COMB and FORMANT (below, "The shapers", "The filters"). Link:
-  https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.7-beta&target=main&title=UNDERTOW+0.2.7-beta&prerelease=1
-  Demos went to Andy as MP3s: the shapers (ORIGIN at CUTOFF 70 on the SHAPER page, SHAPE 40, each ALGORITHM's DRIVE
-  swept 0-69-0: /home/claude/work/shapedemo/demo.txt) and the filters (NOTCH swept, COMB in tune under a riff with
-  MORPH open to closed, FORMANT A to U and back: /home/claude/work/filterdemo/demo.txt).
+- 0.2.7-beta (published 19 Dec, 01:32 UTC; site commit 91f66c5): the eight shapers and NOTCH, COMB and FORMANT
+  (below, "The shapers", "The filters"). Demos went to Andy as MP3s: the shapers (ORIGIN at CUTOFF 70 on the SHAPER
+  page, SHAPE 40, each ALGORITHM's DRIVE swept 0-69-0: /home/claude/work/shapedemo/demo.txt) and the filters (NOTCH
+  swept, COMB in tune under a riff with MORPH open to closed, FORMANT A to U and back:
+  /home/claude/work/filterdemo/demo.txt).
+- 0.2.8-beta: ready, not published (main from 80ab6de: the effects; the docs and handoff after). Link:
+  https://github.com/soundbydrp-art/undertow/releases/new?tag=v0.2.8-beta&target=main&title=UNDERTOW+0.2.8-beta&prerelease=1
+  A demo went to Andy as an MP3 (ORIGIN dry, then DIRT TUBE and HARD, PHASER, CHORUS, FLANGER, REVERB stabs, SQUASH
+  coming in on a held note, all together: rendered by /home/claude/work/fxdemo/demo.c, not the simulator, so every
+  knob is exact).
 - Pull before pushing after a release: site.yml pushes its own commit to main (a push from here is refused as not a
   fast-forward until rebased).
 
@@ -387,22 +391,79 @@ soundbydrp-art.github.io/undertow — front page, installer (install/), emulator
   chain_filt 1,797 instructions, ctl_pass 3,939. A sample: COMB 52 instructions (~15 float: ~2.7 % a channel), FORMANT
   34 (~26 float: ~3 %), the LP24 ladder 62 (~5 %).
 
+## The effects (0.2.8, 80ab6de .. 9cf648e)
+- After the amp, at 44.1 kHz: out_pass now does the amp and the CLEAN sub alone (the sub kept apart in sub_b when an
+  effect before it is in: fx.sub); fx_prep (XIP) works out each step's numbers and the start-ups; fx_pass (RAM) runs
+  DIRT, PHASER, CHORUS (or FLANGER), SQUASH, the sub joining, LOW CUT and TILT, SUB MONO, REVERB, then LEVEL and PAN,
+  the peak and the scope (moved from out_pass: with every effect out the arithmetic is out_pass's, in its order:
+  same_as.sh against 91f66c5 is to the bit). The CPU page's AMP and EFFECTS rows (DSP_PR_FX; dv.prof[9]).
+- Patch bytes at the end, 20 of them (patch_t 846 B; PATCH_V3 = 826 loads with every effect off): dirt, dtype (DT_SOFT,
+  DT_HARD, DT_TUBE), phaser, phrate, tone (int8 -100..100), chorus, cmode (CM_CHORUS, CM_FLANGER), crate, reverb, size,
+  sqdepth, sqtime, squp and sqdown (kept as 100 - UP / DOWN: 0 is all of it), lowcut, submono (0 off), tilt (int8),
+  rsv4[3]. An effect is in (FK.on, FX_* bits; dv.fx) when its knob is up or the matrix moves it; D_DIRT, D_PHASER,
+  D_SQUASH, D_REVERB left D_DEAD_MASK (ctl_pass's cstep_t.fxa[4]: the knobs plus the matrix, 0..1, a step).
+- DIRT: gain 2^(6d) (0..36 dB) into a curve with ADAA (first order, its integral a polynomial: SOFT 1.5u - 0.5u^3
+  flat past 1, HARD a clamp, TUBE SOFT with the bottom half stretched by 1/0.7), the input held to +-4 (exact sums),
+  make-up dirt_k (a 0.4 peak kept, less as the wave fills in: ORIGIN -1.6..+2.2 dB through the knob), in over its
+  first 10 % (no step at its start); TONE an SVF after it (dark: an LP from 18 kHz down to 690 Hz; bright: a shelf
+  from 1.5 kHz, up to +6 dB); TUBE's DC out at 10 Hz. A new curve restarts the integral where the sound is (fx.dt).
+  Aliasing (/home/claude/work/fx/alias.py): a filtered saw (ORIGIN's LP24) -60..-90 dB; a wide-open saw at 100
+  -45 (A1), -32 (A3), -26 (A5): 2x oversampling kept in reserve.
+- PHASER: six first-order allpasses, one coefficient, swept 300 Hz .. 4.8 kHz (a smoothed triangle in octaves, RATE
+  0.1..10 Hz), depth = PHASER/2 of them over the sound (no feedback: with it, DC rose 10 dB); make-up 1 + 0.4 depth.
+- CHORUS: two lines (1024 each, the pool), fed from above 150 Hz (a one-pole), each tap gliding to its step's delay a
+  sample at a time, read between samples: CHORUS 12 ms +-0.5..3, the right's LFO half a cycle behind, wet 0.6;
+  FLANGER 0.3..4 ms, a third as fast, a quarter behind, feedback 0.5 x, half the dry's highs taken and the tap at
+  (1 - fb): about level (-3.6..+0.6 dB). Lines zeroed when it starts.
+- SQUASH: bands split at 120 Hz and 2.5 kHz, each the rest less the band below (exact sums); levels from the low band
+  and the mid and high with a pole more each (a one-pole HP at their split), linked across channels, up at once (the
+  step's own peak) and down at TIME's release (200/150/100 ms x 1..8); the gain: pulled down above -30 dB (66:1),
+  lifted below -42 (4:1, 24 dB at most, fading out below -60), 14 dB made up, DEPTH of it (1 + depth (G - 1)); a
+  falling gain applied at once, a rising one eased over the step. ORIGIN and SWARM -2.6..-0.2 dB at any DEPTH; an
+  onset +1.6 dB over the settled peak (the dry's own +1.8).
+- LOW CUT a 12 dB SVF high-pass (20 Hz .. 1 kHz); TILT a one-pole about 700 Hz, +-6 dB each way; SUB MONO the side
+  less its own 12 dB high-pass (40..400 Hz; 48 is 120 Hz): SWARM's side below 80 Hz -14 dB more.
+- REVERB: the middle (from above 200 Hz: two one-poles) at REVERB^2 (what goes in, eased a step), three diffusers
+  (211, 157, 409; 0.75, 0.75, 0.625) into four lines (787, 937, 1093, 1259) mixed by a Hadamard / 2, each damped (6 kHz
+  at SIZE 0 to 3 kHz) and set to lose 60 dB in SIZE's time (0.25 .. 2.5 s); left out of lines 0 and 2, right of 1 and
+  3 (L-R correlation -0.1..-0.25); 19 KB of pool. It rings on unfed for 1.5 x its time (fx.rv_left), then stops (its
+  lines below -90 dB, not zeroed). FX_DN (1e-18) into everything that feeds back, so no tail dies into denormals.
+- Mono voices run DIRT and the PHASER on one channel; CHORUS and REVERB make two; a stage going stereo copies the
+  left's states to the right first (fx_prep). Scratch buffers are static (the audio interrupt's stack).
+- The pages (FX: COLOUR, SPACE, SQUASH, OUT, PG 18-21; VOICE, SETUP, CPU moved to 22-24): COLOUR's ALGORITHM is
+  DIRT's kind, knobs DIRT, TONE, PHASER, RATE, drawn: DIRT's curve (dsp_dirt_view) and the PHASER's response
+  (dsp_phaser_mag, moving with dv.ph_hz); SPACE's ALGORITHM CHORUS or FLANGER (K1's name follows), knobs CHORUS,
+  RATE, REVERB, SIZE (shown as its decay), drawn: the taps (dv.ch_ms) and the decay; SQUASH (no ALGORITHM) DEPTH,
+  TIME (shown as the mid band's release), UP, DOWN, drawn: three meters with arrows (dv.sq_lv, dv.sq_gn); OUT (no
+  ALGORITHM) LOW CUT, SUB MONO, TILT, LEVEL (P.level had no knob before), drawn: the EQ curve (dsp_eq_mag), SUB MONO's
+  part shaded, the peak out.
+- Levels (/home/claude/work/fx/meas.c, ORIGIN and SWARM at A1 and A3 against dry): DIRT -1.6..+2.2 dB, PHASER
+  -2.2..+0.4, CHORUS -1.2..+2.5, FLANGER -3.6..+0.6, SQUASH -2.6..-0.2, REVERB (SIZE 40) -0.9..+3.2.
+- RAM code: the first build ran over RAMTEXT by 2.3 KB; the per-step maths moved to the flash (fx_prep) and every
+  effect loop kept rolled (ROLLED, _Pragma("clang loop unroll(disable)")) fit it. Device (devcheck on 9cf648e):
+  image 217,900 B; .ram_text 32,248 B of 32,768 (520 B left: the next RAM code needs ram_layout = "packed", or
+  something moved out); RAM 69,784 B; pool 253,752 B of 344,064 (90 KB free); no 64-bit multiply beside a load, no
+  helpers. fx_pass 1,371 instructions; a sample: DIRT's curve 62 instructions (+25 TONE, +7 DC, +7 the mix), the
+  PHASER 33, CHORUS 37, SQUASH's split 66 (its gains 183 a band a step), LOW CUT 21, TILT 10, SUB MONO 24, REVERB 181,
+  LEVEL and the scope 46. Expected all on, in stereo: ~15-20 % of a core.
+- Tests: basic.txt's FX section (each knob and ALGORITHM, all eight in: fx 255, all back, the REVERB's tail stopping);
+  movement.c's four (ENV 1 on DIRT squares a sine, on PHASER moves its level, on SQUASH moves it 2 dB, on REVERB leaves
+  a tail that stops); cores.c's effects scene (each in and out, the matrix moving them, mono and stereo, the tail);
+  migrate3.txt with ut03-store.img (0.2.7-beta's simulator's store: patches load with every effect off, a save with
+  them comes back after a power-on).
+
 ## Not done yet (next steps, in order)
-1. Andy publishes 0.2.7-beta (the shapers and the filters) and tries them (the CPU page with FOLD, COMB or FORMANT on
-   ORIGIN and on SWARM would show their cost). Kept in reserve for when phase 3's effects need room: a cheaper half-band (a polyphase IIR, ~1 % a channel,
-   not the same bits); FOLD's loop spills (91 instructions; a leaner fold_F); RECT's aliasing at full (ADAA through a
-   cubic clip, whose integral is a polynomial).
+1. Andy publishes 0.2.8-beta (the effects) and tries them; the CPU page's EFFECTS row with them on, on ORIGIN and
+   SWARM, is their cost. Kept in reserve: a cheaper half-band (a polyphase IIR, ~1 % a channel, not the same bits);
+   FOLD's loop spills (91 instructions; a leaner fold_F); RECT's aliasing at full (ADAA through a cubic clip); DIRT 2x
+   oversampled; the packed RAM map (fm1.toml ram_layout = "packed": RAM code, data and pool in one 464 KB budget,
+   Henri David's, used by Optimist) once more RAM code is needed.
 2. Still to hear from Andy: whether the SHAPE editor feels right by hand (K1's points and +, the tools), and
    whether the black-key destination set suits him.
-3. Phase 3 (FILTH): the room, the warps, the shapers and the filters are built (above). Next DIRT, PHASER, CHORUS,
-   SQUASH, EQ and REVERB (after the amp, at 44.1 kHz; the FX could be a job a block behind the voice, 2.9 ms, if the
-   first core is the busier; REVERB's and CHORUS's delay lines in the pool, 118 KB free), and the patches that need
-   them (RAVE, GROWL, TALKER, METAL TUBE, SYNC TEAR, BITE, NEURO, FILTH; WAREHOUSE's PHASER) with new PT_ numbers and
-   their places in ORDER (each needs a store object: app.h's OBJ_PATCH0 + NPATCH == OBJ_NOBJ). GROWL, TALKER, SYNC
-   TEAR and most of NEURO and METAL TUBE could be made now (they wait on SQUASH alone). A patch's new bytes go at its
-   end again (as 0.2.7's: PATCH_V3 = 826 for the next loader, zeros meaning as it sounded). RAM code: 27.9 KB of 32
-   in aaf7b10: the FX will not all fit beside the voice; plan where they run (XIP with the cache, or RAM taken back:
-   the SVF's type compare, FOLD's spills).
+3. Phase 3 (FILTH): built (above). Left: the patches that need it (RAVE, GROWL, TALKER, METAL TUBE, SYNC TEAR, BITE,
+   NEURO, FILTH; WAREHOUSE's PHASER) with new PT_ numbers and their places in ORDER (each needs a store object:
+   app.h's OBJ_PATCH0 + NPATCH == OBJ_NOBJ). A patch's new bytes go at its end again (PATCH_V4 = 846 for the next
+   loader, zeros meaning as it sounded).
 4. Phase 4 (SAMPLES AND PRINT), phase 5 (RELEASE), as the design doc's build plan says.
 5. Polish: changing the filter type while a note sounds jumps (the states reset): a few ms' crossfade. The
    emulator's screen-reader voice needs fm1-reader next to fm1-base (build.py copies it when found).
